@@ -1,0 +1,6 @@
+{
+  "name": "LIFE STYLE GYM",
+  "description": "نظام إدارة متكامل لنادي لايف ستايل جيم في مصر — إدارة الأعضاء والاشتراكات والمالية والحضور والصلاحيات.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

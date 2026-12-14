@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --lsg-bg: #000000;
+    --lsg-surface: #0b0b0d;
+    --lsg-surface-elevated: #141417;
+    --lsg-border: rgba(255, 255, 255, 0.09);
+    --lsg-gold: #C9A84C;
+    --lsg-gold-hover: #d8ba63;
+    --lsg-red: #A52A2A;
+    --lsg-red-hover: #bd3333;
+    color-scheme: dark;
+  }
+
+  html {
+    font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+    background-color: #000000;
+    color: #ffffff;
+    direction: rtl;
+  }
+
+  body {
+    margin: 0;
+    background-color: #000000;
+    color: #ffffff;
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+
+  /* Optical compensation & crisp tabular figures for numbers, phones, EGP amounts, and dates */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono-num {
+    font-family: 'IBM Plex Mono', 'Cairo', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Accessible gold focus ring */
+  :focus-visible {
+    outline: 2px solid #C9A84C;
+    outline-offset: 2px;
+  }
+
+  /* Respect reduced motion */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* Custom sleek dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #070708;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #C9A84C;
+}

@@ -1,0 +1,447 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Primitives & Role Helpers
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmail(val) {
+      return isValidString(val, 5, 150) && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidPhotoUrl(val) {
+      return val is string
+        && val.size() <= 45050
+        && (
+          val == ''
+          || (val.size() <= 500 && val.matches('^https://.*$'))
+          || val.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        );
+    }
+
+    function isValidRole(role) {
+      return role in ['admin', 'staff', 'coach', 'trainee'];
+    }
+
+    function isValidAuditAction(action) {
+      return action in [
+        'SYSTEM_INITIALIZED',
+        'USER_CREATED',
+        'USER_UPDATED',
+        'USER_DISABLED',
+        'USER_ENABLED',
+        'ROLE_CHANGED',
+        'PASSWORD_RESET_SENT',
+        'PASSWORD_CHANGE_FORCED',
+        'PASSWORD_CHANGED',
+        'SETTINGS_UPDATED'
+      ];
+    }
+
+    function userDocExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && userDocExists(request.auth.uid)
+        && userDoc(request.auth.uid).data.active == true;
+    }
+
+    function hasActiveRole(role) {
+      return isActiveUser() && userDoc(request.auth.uid).data.role == role;
+    }
+
+    function isAdmin() {
+      return (
+          hasActiveRole('admin')
+          && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+        )
+        || (
+          isSignedIn()
+          && request.auth.token.email == 'eslammoataz101@gmail.com'
+          && request.auth.token.email_verified == true
+        );
+    }
+
+    function isStaff() {
+      return hasActiveRole('staff');
+    }
+
+    function isCoach() {
+      return hasActiveRole('coach');
+    }
+
+    function isFirstRunBootstrap() {
+      return isSignedIn()
+        && !exists(/databases/$(database)/documents/system/setup)
+        && existsAfter(/databases/$(database)/documents/system/setup)
+        && getAfter(/databases/$(database)/documents/system/setup).data.initialized == true
+        && getAfter(/databases/$(database)/documents/system/setup).data.firstAdminUid == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true;
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Verbatim synchronized with firebase-blueprint.json)
+    // =========================================================================
+
+    function isValidSystemSetup(data) {
+      return data.keys().hasAll(['initialized', 'firstAdminUid', 'initializedAt'])
+        && data.keys().hasOnly(['initialized', 'firstAdminUid', 'initializedAt'])
+        && data.initialized == true
+        && isValidId(data.firstAdminUid)
+        && data.firstAdminUid == request.auth.uid
+        && data.initializedAt == request.time;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll([
+          'gymName', 'gymNameEn', 'phone', 'address', 'timezone',
+          'currency', 'workingHours', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'gymName', 'gymNameEn', 'phone', 'address', 'timezone',
+          'currency', 'workingHours', 'updatedAt', 'updatedBy'
+        ])
+        && isValidString(data.gymName, 2, 100)
+        && isValidString(data.gymNameEn, 2, 100)
+        && isValidString(data.phone, 11, 15)
+        && data.phone.matches('^[0-9+\\-\\s]{11,15}$')
+        && isValidString(data.address, 0, 300)
+        && data.timezone == 'Africa/Cairo'
+        && data.currency == 'EGP'
+        && isValidString(data.workingHours, 0, 120)
+        && data.updatedAt == request.time
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidAdminMarker(data, uid) {
+      return data.keys().hasAll(['uid', 'active', 'createdAt', 'createdBy'])
+        && data.keys().hasOnly(['uid', 'active', 'createdAt', 'createdBy'])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && data.active is bool
+        && data.createdAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidUserAccount(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'username', 'phone', 'fullName', 'role', 'active',
+          'authEmail', 'recoveryEmail', 'photoUrl', 'assignedCoachId',
+          'mustChangePassword', 'leaderboardOptIn', 'notes',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'username', 'phone', 'fullName', 'role', 'active',
+          'authEmail', 'recoveryEmail', 'photoUrl', 'assignedCoachId',
+          'mustChangePassword', 'leaderboardOptIn', 'notes',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.uid)
+        && data.uid == uid
+        && isValidString(data.username, 3, 32)
+        && data.username.matches('^[a-z0-9._-]{3,32}$')
+        && isValidString(data.phone, 11, 11)
+        && data.phone.matches('^01[0125][0-9]{8}$')
+        && isValidString(data.fullName, 2, 100)
+        && isValidRole(data.role)
+        && data.active is bool
+        && isValidEmail(data.authEmail)
+        && (data.recoveryEmail == '' || isValidEmail(data.recoveryEmail))
+        && isValidPhotoUrl(data.photoUrl)
+        && (data.assignedCoachId == '' || isValidId(data.assignedCoachId))
+        && data.mustChangePassword is bool
+        && data.leaderboardOptIn is bool
+        && isValidString(data.notes, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidLoginIndex(data) {
+      return data.keys().hasAll(['authEmail', 'lookupType', 'updatedAt'])
+        && data.keys().hasOnly(['authEmail', 'lookupType', 'updatedAt'])
+        && isValidEmail(data.authEmail)
+        && data.lookupType in ['username', 'phone']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'actorUid', 'actorName', 'actorRole', 'action',
+          'targetUid', 'targetLabel', 'details', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'actorUid', 'actorName', 'actorRole', 'action',
+          'targetUid', 'targetLabel', 'details', 'createdAt'
+        ])
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && isValidString(data.actorName, 1, 100)
+        && isValidRole(data.actorRole)
+        && isValidAuditAction(data.action)
+        && isValidString(data.targetUid, 0, 128)
+        && isValidString(data.targetLabel, 0, 150)
+        && isValidString(data.details, 0, 500)
+        && data.createdAt == request.time;
+    }
+
+    function isValidAccountsSummary(data) {
+      return data.keys().hasAll([
+          'totalUsers', 'activeAdmins', 'activeStaff',
+          'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'totalUsers', 'activeAdmins', 'activeStaff',
+          'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'
+        ])
+        && data.totalUsers is number && data.totalUsers >= 0
+        && data.activeAdmins is number && data.activeAdmins >= 0
+        && data.activeStaff is number && data.activeStaff >= 0
+        && data.activeCoaches is number && data.activeCoaches >= 0
+        && data.activeTrainees is number && data.activeTrainees >= 0
+        && data.disabledUsers is number && data.disabledUsers >= 0
+        && data.updatedAt == request.time;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    // 1. System Setup Lock (Non-PII boolean gate)
+    match /system/setup {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidSystemSetup(incoming())
+        && isFirstRunBootstrap();
+      allow update, delete: if false;
+    }
+
+    // 2. System Settings (Admin writes, active users read)
+    match /system/settings {
+      allow get: if isActiveUser() || isAdmin();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidSystemSettings(incoming())
+        && (isAdmin() || isFirstRunBootstrap());
+      allow update: if isSignedIn()
+        && isValidSystemSettings(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'gymName', 'gymNameEn', 'phone', 'address', 'workingHours', 'updatedAt', 'updatedBy'
+        ]);
+      allow delete: if false;
+    }
+
+    // 3. Authoritative Admin Markers
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isValidAdminMarker(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && (
+          isAdmin()
+          || (isFirstRunBootstrap() && uid == request.auth.uid && incoming().active == true)
+        );
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidAdminMarker(incoming(), uid)
+        && isAdmin()
+        && uid != request.auth.uid
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active']);
+      allow delete: if isSignedIn()
+        && isValidId(uid)
+        && isAdmin()
+        && uid != request.auth.uid;
+    }
+
+    // 4. User Accounts (Strict RBAC + PII Isolation + Soft-Disable Only)
+    match /users/{uid} {
+      // Allow a signed-in user to read their own doc so disabled accounts see a clear Arabic notice before sign-out.
+      allow get: if isSignedIn()
+        && isValidId(uid)
+        && (
+          request.auth.uid == uid
+          || isAdmin()
+          || (isStaff() && existing().role in ['trainee', 'coach'])
+          || (isCoach() && existing().role == 'trainee' && existing().assignedCoachId == request.auth.uid)
+        );
+
+      allow list: if isSignedIn()
+        && (
+          isAdmin()
+          || (isStaff() && resource.data.role in ['trainee', 'coach'])
+          || (isCoach() && resource.data.role == 'trainee' && resource.data.assignedCoachId == request.auth.uid)
+        );
+
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isValidUserAccount(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && (
+          isAdmin()
+          || (
+            isFirstRunBootstrap()
+            && uid == request.auth.uid
+            && incoming().role == 'admin'
+            && incoming().active == true
+            && incoming().mustChangePassword == false
+          )
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isValidUserAccount(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().authEmail == existing().authEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin updating another account's full management fields
+          (
+            isAdmin()
+            && uid != request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'username', 'phone', 'role', 'active',
+              'recoveryEmail', 'photoUrl', 'assignedCoachId',
+              'mustChangePassword', 'notes', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 1b: Admin updating own profile (cannot disable self or demote own role)
+          (
+            isAdmin()
+            && uid == request.auth.uid
+            && incoming().active == true
+            && incoming().role == 'admin'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'username', 'phone', 'recoveryEmail',
+              'photoUrl', 'mustChangePassword', 'leaderboardOptIn', 'notes', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 2: Any active user updating own allowed fields (photo, leaderboard opt-in, clearing password change flag)
+          (
+            isActiveUser()
+            && uid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'photoUrl', 'leaderboardOptIn', 'mustChangePassword', 'updatedAt'
+            ])
+            && (
+              incoming().mustChangePassword == existing().mustChangePassword
+              || (existing().mustChangePassword == true && incoming().mustChangePassword == false)
+            )
+          )
+        );
+
+      // Accounts are soft-disabled via active: false; never hard-deleted.
+      allow delete: if false;
+    }
+
+    // 5. Hashed Login Index (SHA-256 lookup only, zero PII, list forbidden)
+    match /loginIndex/{lookupId} {
+      allow get: if isValidId(lookupId) && lookupId.size() == 64;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(lookupId)
+        && lookupId.size() == 64
+        && isValidLoginIndex(incoming())
+        && (isAdmin() || isFirstRunBootstrap());
+      allow update: if isSignedIn()
+        && isValidId(lookupId)
+        && lookupId.size() == 64
+        && isValidLoginIndex(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['authEmail', 'lookupType', 'updatedAt']);
+      allow delete: if isSignedIn()
+        && isValidId(lookupId)
+        && lookupId.size() == 64
+        && isAdmin();
+    }
+
+    // 6. Immutable Audit Log (Admin read, append-only create, never update/delete)
+    match /auditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && (
+          (isAdmin() && incoming().actorRole == 'admin')
+          || (isFirstRunBootstrap() && incoming().action == 'SYSTEM_INITIALIZED' && incoming().actorRole == 'admin')
+          || (
+            isActiveUser()
+            && incoming().action == 'PASSWORD_CHANGED'
+            && incoming().targetUid == request.auth.uid
+            && incoming().actorRole == userDoc(request.auth.uid).data.role
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    // 7. Summary Counters (Minimizes Firestore reads)
+    match /summary/accounts {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidAccountsSummary(incoming())
+        && (isAdmin() || isFirstRunBootstrap());
+      allow update: if isSignedIn()
+        && isValidAccountsSummary(incoming())
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalUsers', 'activeAdmins', 'activeStaff',
+          'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#000000"/>
+  <g transform="translate(256 256)">
+    <!-- Shield Crown -->
+    <path d="M-86 -82 L-48 -36 L0 -106 L48 -36 L86 -82 L72 52 L0 108 L-72 52 Z" fill="none" stroke="#C9A84C" stroke-width="18" stroke-linejoin="round"/>
+    <!-- Barbell Bar -->
+    <rect x="-152" y="-12" width="304" height="24" rx="8" fill="#C9A84C"/>
+    <!-- Left Plates -->
+    <rect x="-140" y="-56" width="24" height="112" rx="8" fill="#C9A84C"/>
+    <rect x="-170" y="-38" width="20" height="76" rx="6" fill="#C9A84C"/>
+    <!-- Right Plates -->
+    <rect x="116" y="-56" width="24" height="112" rx="8" fill="#C9A84C"/>
+    <rect x="150" y="-38" width="20" height="76" rx="6" fill="#C9A84C"/>
+    <!-- Crimson Chevron Accent -->
+    <path d="M-44 38 L0 72 L44 38 L44 56 L0 90 L-44 56 Z" fill="#A52A2A"/>
+  </g>
+</svg>

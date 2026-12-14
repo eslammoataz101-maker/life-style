@@ -1,0 +1,372 @@
+{
+  "entities": {
+    "SystemSetup": {
+      "title": "SystemSetup",
+      "description": "One-time initialization lock document proving the first admin account has been created. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "initialized": {
+          "type": "boolean",
+          "description": "Always true once first-run admin setup completes."
+        },
+        "firstAdminUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the first admin who initialized the system."
+        },
+        "initializedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of system initialization."
+        }
+      },
+      "required": ["initialized", "firstAdminUid", "initializedAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global gym settings such as branch name, working hours, timezone (Africa/Cairo), and currency (EGP).",
+      "type": "object",
+      "properties": {
+        "gymName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "gymNameEn": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 15,
+          "pattern": "^[0-9+\\-\\s]{11,15}$"
+        },
+        "address": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "timezone": {
+          "type": "string",
+          "enum": ["Africa/Cairo"]
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["EGP"]
+        },
+        "workingHours": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "gymName",
+        "gymNameEn",
+        "phone",
+        "address",
+        "timezone",
+        "currency",
+        "workingHours",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Authoritative admin registry document keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["uid", "active", "createdAt", "createdBy"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Role-based user account record for Admin, Staff, Coach, and Trainee.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9._-]{3,32}$"
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 11,
+          "maxLength": 11,
+          "pattern": "^01[0125][0-9]{8}$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "staff", "coach", "trainee"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "authEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 150
+        },
+        "recoveryEmail": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 150
+        },
+        "photoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 45050
+        },
+        "assignedCoachId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "mustChangePassword": {
+          "type": "boolean"
+        },
+        "leaderboardOptIn": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "phone",
+        "fullName",
+        "role",
+        "active",
+        "authEmail",
+        "recoveryEmail",
+        "photoUrl",
+        "assignedCoachId",
+        "mustChangePassword",
+        "leaderboardOptIn",
+        "notes",
+        "createdAt",
+        "updatedAt",
+        "createdBy"
+      ]
+    },
+    "LoginIndexEntry": {
+      "title": "LoginIndexEntry",
+      "description": "SHA-256 hashed username or phone lookup mapping to an opaque internal Firebase Auth email. No PII stored.",
+      "type": "object",
+      "properties": {
+        "authEmail": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 150
+        },
+        "lookupType": {
+          "type": "string",
+          "enum": ["username", "phone"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["authEmail", "lookupType", "updatedAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable append-only audit log entry recording sensitive security and management actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["admin", "staff", "coach", "trainee"]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "SYSTEM_INITIALIZED",
+            "USER_CREATED",
+            "USER_UPDATED",
+            "USER_DISABLED",
+            "USER_ENABLED",
+            "ROLE_CHANGED",
+            "PASSWORD_RESET_SENT",
+            "PASSWORD_CHANGE_FORCED",
+            "PASSWORD_CHANGED",
+            "SETTINGS_UPDATED"
+          ]
+        },
+        "targetUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "targetLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 150
+        },
+        "details": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "actorUid",
+        "actorName",
+        "actorRole",
+        "action",
+        "targetUid",
+        "targetLabel",
+        "details",
+        "createdAt"
+      ]
+    },
+    "AccountsSummary": {
+      "title": "AccountsSummary",
+      "description": "Pre-aggregated account counters to minimize Firestore reads on dashboard load.",
+      "type": "object",
+      "properties": {
+        "totalUsers": {
+          "type": "number"
+        },
+        "activeAdmins": {
+          "type": "number"
+        },
+        "activeStaff": {
+          "type": "number"
+        },
+        "activeCoaches": {
+          "type": "number"
+        },
+        "activeTrainees": {
+          "type": "number"
+        },
+        "disabledUsers": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "totalUsers",
+        "activeAdmins",
+        "activeStaff",
+        "activeCoaches",
+        "activeTrainees",
+        "disabledUsers",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/system/setup": {
+      "schema": { "$ref": "#/entities/SystemSetup" },
+      "description": "Single lock document indicating whether first-run admin setup has completed."
+    },
+    "/system/settings": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Gym configuration document readable by active users and writable only by Admin."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Authoritative active admin registry keyed by UID."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "User accounts with strict RBAC isolation for Admin, Staff, Coach, and Trainee."
+    },
+    "/loginIndex/{lookupId}": {
+      "schema": { "$ref": "#/entities/LoginIndexEntry" },
+      "description": "SHA-256 hash lookup mapping username or Egyptian phone to internal Firebase Auth email."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Append-only immutable audit log of sensitive administrative and security actions."
+    },
+    "/summary/accounts": {
+      "schema": { "$ref": "#/entities/AccountsSummary" },
+      "description": "Summary document tracking active/disabled user counts by role."
+    }
+  }
+}
