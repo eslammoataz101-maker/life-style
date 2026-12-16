@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="LIFE STYLE GYM">
+  <rect width="128" height="128" rx="20" fill="#000000"/>
+  <!-- Shield Crest -->
+  <path
+    d="M24 38 Q24 28 36 24 L58 18 M70 18 L92 24 Q104 28 104 38 L104 76 Q104 90 92 97 L68 110 Q64 112 60 110 L36 97 Q24 90 24 76 Z"
+    fill="none"
+    stroke="#C9A84C"
+    stroke-width="5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <!-- Barbell -->
+  <g fill="#C9A84C">
+    <rect x="38" y="48" width="52" height="7" rx="2"/>
+    <rect x="26" y="41" width="6" height="21" rx="2"/>
+    <rect x="34" y="36" width="7" height="31" rx="2"/>
+    <rect x="87" y="36" width="7" height="31" rx="2"/>
+    <rect x="96" y="41" width="6" height="21" rx="2"/>
+  </g>
+  <!-- Lightning Bolt -->
+  <path
+    d="M61 10 L76 10 L67 42 L78 42 L54 74 L62 49 L52 49 Z"
+    fill="#C9A84C"
+    stroke="#000000"
+    stroke-width="4"
+    paint-order="stroke fill"
+  />
+  <!-- Crimson Accent Strip + Flex Silhouette -->
+  <rect x="34" y="76" width="60" height="8" rx="3" fill="#A52A2A"/>
+  <path d="M46 92 Q64 102 82 92" fill="none" stroke="#C9A84C" stroke-width="5" stroke-linecap="round"/>
+</svg>

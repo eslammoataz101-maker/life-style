@@ -18,6 +18,7 @@
     background-color: #000000;
     color: #ffffff;
     direction: rtl;
+    overflow-x: clip;
   }
 
   body {
@@ -25,10 +26,9 @@
     background-color: #000000;
     color: #ffffff;
     min-height: 100dvh;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
-  /* Optical compensation & crisp tabular figures for numbers, phones, EGP amounts, and dates */
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
@@ -38,13 +38,29 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Accessible gold focus ring */
+  /* Safe-area inset utilities for notched phones, foldables, and tablets */
+  .pt-safe {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .px-safe {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  .bottom-nav-offset {
+    padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
   :focus-visible {
     outline: 2px solid #C9A84C;
     outline-offset: 2px;
   }
 
-  /* Respect reduced motion */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
@@ -55,7 +71,6 @@
   }
 }
 
-/* Custom sleek dark scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

@@ -1,6 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { AlertCircle, Camera, CheckCircle2, KeyRound, Trash2 } from 'lucide-react';
+import { AlertCircle, Camera, CheckCircle2, KeyRound, Smartphone, Trash2 } from 'lucide-react';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { updateOwnProfilePreferences } from '../services/authService';
+import { computeAttendanceStreak, listAttendanceRecords } from '../services/attendanceService';
+import { computeMemberBadges, syncOwnLeaderboardEntry } from '../services/communityService';
 import { ROLE_DESCRIPTIONS_AR, ROLE_LABELS_AR, type UserAccount } from '../types/auth';
 import {
   compressAvatarToDataUrl,
@@ -8,12 +11,14 @@ import {
   translateFirebaseAuthError,
 } from '../utils/validation';
 import { SelfPasswordModal } from './PasswordModal';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface ProfileViewProps {
   userProfile: UserAccount;
 }
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ userProfile }) => {
+  const { isInstallable, isInstalled, isIOS } = usePWAInstall();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [busyPhoto, setBusyPhoto] = useState(false);
   const [busyOptIn, setBusyOptIn] = useState(false);
@@ -57,11 +62,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ userProfile }) => {
     setError(null);
     setSuccess(null);
     setBusyOptIn(true);
+    const nextOptIn = !userProfile.leaderboardOptIn;
     try {
       await updateOwnProfilePreferences(userProfile, {
-        leaderboardOptIn: !userProfile.leaderboardOptIn,
+        leaderboardOptIn: nextOptIn,
       });
-      setSuccess('تم حفظ تفضيل الظهور في لوحة المتصدرين الشهرية.');
+      // Immediately reflect opt-in / opt-out privacy state in /leaderboardEntries/{uid}
+      try {
+        const att = await listAttendanceRecords(userProfile, { maxItems: 60 });
+        const streak = computeAttendanceStreak(att.items);
+        const earnedBadges = computeMemberBadges(att.items, streak).filter((b) => b.earned).length;
+        await syncOwnLeaderboardEntry(userProfile, {
+          optedIn: nextOptIn,
+          monthlyCheckIns: streak.thisMonthCount,
+          currentStreakDays: streak.currentStreakDays,
+          totalCheckIns: streak.totalValidCount,
+          badgesCount: earnedBadges,
+        });
+      } catch {
+        // Non-blocking: preference is already persisted on /users/{uid}
+      }
+      setSuccess(
+        nextOptIn
+          ? 'تم تفعيل ظهورك في لوحة المتصدرين الشهرية بنجاح.'
+          : 'تم إخفاء اسمك من لوحة المتصدرين الشهرية حفاظاً على خصوصيتك.'
+      );
     } catch (err) {
       setError(translateFirebaseAuthError(err).message);
     } finally {
@@ -91,7 +116,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ userProfile }) => {
       )}
 
       {/* Avatar & Identity Section */}
-      <div className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-6 space-y-6">
+      <div className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 sm:p-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center gap-5 pb-6 border-b border-zinc-900">
           <div className="relative w-20 h-20 rounded-full overflow-hidden bg-zinc-900 border border-[#C9A84C]/50 flex items-center justify-center shrink-0">
             {userProfile.photoUrl ? (
@@ -167,7 +192,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ userProfile }) => {
           </div>
           <div className="space-y-1">
             <dt className="text-xs text-zinc-500">بريد الاسترداد</dt>
-            <dd dir="ltr" className="text-zinc-300 text-right font-mono-num text-xs">
+            <dd dir="ltr" className="text-zinc-300 text-right font-mono-num text-xs break-all">
               {userProfile.recoveryEmail || 'غير مرتبط ببريد خارجي'}
             </dd>
           </div>
@@ -202,6 +227,34 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ userProfile }) => {
             <KeyRound className="w-4 h-4" />
             <span>تغيير كلمة المرور</span>
           </button>
+        </div>
+
+        {/* PWA App Installation Card */}
+        <div className="pt-5 border-t border-zinc-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+              <Smartphone className="w-5 h-5 text-[#C9A84C]" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-white">تثبيت التطبيق على الهاتف (PWA)</p>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                {isInstalled
+                  ? 'التطبيق مثبّت ويعمل بوضع الشاشة الكاملة على جهازك.'
+                  : isInstallable || isIOS
+                    ? 'ثبّت LIFE STYLE GYM على شاشتك الرئيسية للوصول السريع لتسجيل الحضور بالباركود.'
+                    : 'يمكنك تثبيت التطبيق من قائمة المتصفح (إضافة إلى الشاشة الرئيسية / Install App).'}
+              </p>
+            </div>
+          </div>
+
+          {isInstalled ? (
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400 shrink-0">
+              <CheckCircle2 className="w-4 h-4" />
+              مثبّت على جهازك
+            </span>
+          ) : isInstallable || isIOS ? (
+            <PWAInstallButton />
+          ) : null}
         </div>
       </div>
 

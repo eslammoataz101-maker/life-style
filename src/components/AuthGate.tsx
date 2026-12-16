@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
+import gymHeroImg from '../assets/images/gym-hero.webp';
 import { useAuth } from '../context/AuthContext';
 import { firebaseConfig } from '../lib/firebase';
 import {
@@ -21,8 +22,6 @@ import { translateFirebaseAuthError } from '../utils/validation';
 import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 
-const HERO_IMG = '/src/assets/images/gym_hero_backdrop_1797268511044.jpg';
-
 const AuthVisualPanel: React.FC<{ isSetup: boolean }> = ({ isSetup }) => {
   const [bgFailed, setBgFailed] = useState(false);
 
@@ -30,25 +29,24 @@ const AuthVisualPanel: React.FC<{ isSetup: boolean }> = ({ isSetup }) => {
     <div className="relative hidden lg:flex lg:col-span-7 flex-col justify-between overflow-hidden bg-[#08080a] border-r border-zinc-900">
       {!bgFailed && (
         <img
-          src={HERO_IMG}
+          src={gymHeroImg}
           alt="نادي LIFE STYLE GYM الرياضي"
-          referrerPolicy="no-referrer"
           onError={() => setBgFailed(true)}
           className="absolute inset-0 w-full h-full object-cover opacity-55"
         />
       )}
       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/65 to-black/35" />
 
-      <div className="relative z-10 flex items-center justify-between p-10">
-        <BrandLogo size="md" />
+      <div className="relative z-10 flex items-center justify-between p-8 xl:p-12">
+        <BrandLogo size="md" responsiveCompact={false} />
         <PWAInstallButton compact />
       </div>
 
-      <div className="relative z-10 p-10 max-w-xl space-y-5">
+      <div className="relative z-10 p-8 xl:p-12 max-w-xl space-y-5">
         <p className="text-sm font-semibold text-[#C9A84C]">
           {isSetup ? 'التهيئة الآمنة للتشغيل الأول' : 'بوابة إدارة النادي الرياضي'}
         </p>
-        <h2 className="text-4xl font-extrabold leading-tight text-white [text-wrap:balance]">
+        <h2 className="text-3xl xl:text-4xl font-extrabold leading-tight text-white [text-wrap:balance]">
           {isSetup
             ? 'إعداد حساب المدير الأول وتفعيل قواعد الحماية'
             : 'إدارة احترافية متكاملة لنادي لايف ستايل جيم'}
@@ -71,11 +69,11 @@ const AuthVisualPanel: React.FC<{ isSetup: boolean }> = ({ isSetup }) => {
 };
 
 const EmailPasswordConsoleGuide: React.FC = () => (
-  <div className="rounded-lg border border-[#C9A84C]/40 bg-[#C9A84C]/5 p-4 space-y-2.5 text-xs text-zinc-200 leading-relaxed">
+  <div className="rounded-lg border border-[#C9A84C]/40 bg-[#C9A84C]/5 p-3.5 sm:p-4 space-y-2.5 text-xs text-zinc-200 leading-relaxed">
     <p className="font-bold text-[#C9A84C]">خطوة لازمة في Firebase Console (مرة واحدة فقط):</p>
     <ol className="list-decimal list-inside space-y-1.5 text-zinc-300">
       <li>
-        افتح مشروع Firebase (<span className="font-mono-num text-white">{firebaseConfig.projectId}</span>) ثم انتقل إلى{' '}
+        افتح مشروع Firebase (<span className="font-mono-num text-white break-all">{firebaseConfig.projectId}</span>) ثم انتقل إلى{' '}
         <strong className="text-white">Authentication → Sign-in method</strong>.
       </li>
       <li>
@@ -135,22 +133,22 @@ export const FirstRunSetupScreen: React.FC = () => {
 
   return (
     <div className="min-h-dvh bg-black text-white grid grid-cols-1 lg:grid-cols-12 items-stretch">
-      <div className="lg:col-span-5 flex flex-col justify-between p-6 sm:p-10 bg-black">
-        <div className="flex items-center justify-between lg:hidden pb-6 border-b border-zinc-900">
+      <div className="lg:col-span-5 flex flex-col justify-between p-4 min-[360px]:p-6 sm:p-10 pt-safe pb-safe px-safe bg-black min-w-0">
+        <div className="flex items-center justify-between gap-2 lg:hidden pb-4 border-b border-zinc-900">
           <BrandLogo size="sm" />
           <PWAInstallButton compact />
         </div>
 
-        <div className="my-auto py-8 w-full max-w-md mx-auto space-y-6">
+        <div className="my-auto py-6 sm:py-8 w-full max-w-md mx-auto space-y-5 min-w-0">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#C9A84C]">
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4 shrink-0" />
               <span>التشغيل الأول للنظام</span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white [text-wrap:balance]">
+            <h1 className="text-xl min-[360px]:text-2xl sm:text-3xl font-extrabold text-white [text-wrap:balance]">
               إنشاء حساب المدير الأول
             </h1>
-            <p className="text-sm text-zinc-400 leading-relaxed">
+            <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
               تظهر هذه الشاشة لمرة واحدة فقط. فور إنشاء المدير الأول يتم قفل التسجيل العام نهائياً في قواعد الأمان.
             </p>
           </div>
@@ -158,10 +156,10 @@ export const FirstRunSetupScreen: React.FC = () => {
           {error && (
             <div
               role="alert"
-              className="rounded-lg border border-[#A52A2A] bg-[#A52A2A]/15 p-3.5 flex items-start gap-2.5 text-sm text-red-200"
+              className="rounded-lg border border-[#A52A2A] bg-[#A52A2A]/15 p-3.5 flex items-start gap-2.5 text-xs sm:text-sm text-red-200"
             >
               <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0 mt-0.5" />
-              <span>{error}</span>
+              <span className="break-words min-w-0">{error}</span>
             </div>
           )}
 
@@ -240,7 +238,7 @@ export const FirstRunSetupScreen: React.FC = () => {
 
             <div className="space-y-1.5">
               <label htmlFor="setup-email" className="block text-xs font-semibold text-zinc-300">
-                البريد الإلكتروني للاسترداد (اختياري — يُنصح به لاستعادة كلمة المرور)
+                بريد إلكتروني خاص للإدارة (اختياري — يُحفظ بسريّة ولا يظهر في فهرس الدخول)
               </label>
               <input
                 id="setup-email"
@@ -309,13 +307,13 @@ export const FirstRunSetupScreen: React.FC = () => {
               disabled={submitting}
               className="w-full min-h-[48px] mt-2 rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] disabled:opacity-60 transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              <UserCheck className="w-4 h-4" />
-              <span>{submitting ? 'جارٍ تهيئة النظام وإنشاء الحساب...' : 'إنشاء المدير الأول وتفعيل النظام'}</span>
+              <UserCheck className="w-4 h-4 shrink-0" />
+              <span>{submitting ? 'جارٍ تهيئة النظام...' : 'إنشاء المدير الأول وتفعيل النظام'}</span>
             </button>
           </form>
         </div>
 
-        <p className="text-xs text-zinc-500 text-center lg:text-right">
+        <p className="text-xs text-zinc-500 text-center lg:text-right pt-4">
           LIFE STYLE GYM · جميع الحقوق محفوظة
         </p>
       </div>
@@ -356,21 +354,21 @@ export const LoginScreen: React.FC = () => {
 
   return (
     <div className="min-h-dvh bg-black text-white grid grid-cols-1 lg:grid-cols-12 items-stretch">
-      <div className="lg:col-span-5 flex flex-col justify-between p-6 sm:p-10 bg-black">
-        <div className="flex items-center justify-between lg:hidden pb-6 border-b border-zinc-900">
+      <div className="lg:col-span-5 flex flex-col justify-between p-4 min-[360px]:p-6 sm:p-10 pt-safe pb-safe px-safe bg-black min-w-0">
+        <div className="flex items-center justify-between gap-2 lg:hidden pb-4 border-b border-zinc-900">
           <BrandLogo size="sm" />
           <PWAInstallButton compact />
         </div>
 
-        <div className="my-auto py-10 w-full max-w-md mx-auto space-y-7">
-          <div className="space-y-2">
-            <div className="hidden lg:block pb-2">
-              <BrandLogo size="lg" showWordmark={false} />
+        <div className="my-auto py-6 sm:py-10 w-full max-w-md mx-auto space-y-6 min-w-0">
+          <div className="space-y-2.5">
+            <div className="hidden lg:block pb-1">
+              <BrandLogo size="lg" fullEmblem />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white [text-wrap:balance]">
+            <h1 className="text-xl min-[360px]:text-2xl sm:text-3xl font-extrabold text-white [text-wrap:balance]">
               تسجيل الدخول إلى النظام
             </h1>
-            <p className="text-sm text-zinc-400">
+            <p className="text-xs sm:text-sm text-zinc-400">
               أدخل اسم المستخدم أو رقم الهاتف المصري المسجّل لدى الإدارة.
             </p>
           </div>
@@ -378,20 +376,20 @@ export const LoginScreen: React.FC = () => {
           {disabledNotice && (
             <div
               role="alert"
-              className="rounded-lg border border-[#A52A2A] bg-[#A52A2A]/15 p-3.5 flex items-start gap-2.5 text-sm text-red-200"
+              className="rounded-lg border border-[#A52A2A] bg-[#A52A2A]/15 p-3.5 flex items-start gap-2.5 text-xs sm:text-sm text-red-200"
             >
               <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0 mt-0.5" />
-              <span>{disabledNotice}</span>
+              <span className="break-words min-w-0">{disabledNotice}</span>
             </div>
           )}
 
           {error && (
             <div
               role="alert"
-              className="rounded-lg border border-[#A52A2A] bg-[#A52A2A]/15 p-3.5 flex items-start gap-2.5 text-sm text-red-200"
+              className="rounded-lg border border-[#A52A2A] bg-[#A52A2A]/15 p-3.5 flex items-start gap-2.5 text-xs sm:text-sm text-red-200"
             >
               <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0 mt-0.5" />
-              <span>{error}</span>
+              <span className="break-words min-w-0">{error}</span>
             </div>
           )}
 
@@ -447,17 +445,17 @@ export const LoginScreen: React.FC = () => {
               disabled={submitting}
               className="w-full min-h-[48px] mt-2 rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] disabled:opacity-60 transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Lock className="w-4 h-4" />
+              <Lock className="w-4 h-4 shrink-0" />
               <span>{submitting ? 'جارٍ التحقق من البيانات...' : 'دخول'}</span>
             </button>
           </form>
 
           <div className="pt-4 border-t border-zinc-900 text-xs text-zinc-500 leading-relaxed">
-            التسجيل الذاتي مغلق لحماية بيانات الأعضاء. يتم إنشاء جميع الحسابات (الموظفين، المدربين، والمتدربين) حصرياً من خلال إدارة النادي.
+            التسجيل الذاتي مغلق لحماية بيانات الأعضاء. يتم إنشاء جميع الحسابات حصرياً من خلال إدارة النادي.
           </div>
         </div>
 
-        <p className="text-xs text-zinc-500 text-center lg:text-right">
+        <p className="text-xs text-zinc-500 text-center lg:text-right pt-4">
           LIFE STYLE GYM · القاهرة، مصر
         </p>
       </div>
@@ -474,21 +472,30 @@ export const ForcedPasswordChangeScreen: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [needsServerClear, setNeedsServerClear] = useState(false);
 
   if (!userProfile) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setStatusMessage(null);
     if (newPassword !== confirmPassword) {
       setError('كلمتا المرور الجديدتان غير متطابقتين.');
       return;
     }
     setSubmitting(true);
     try {
-      await changeOwnPassword(userProfile, currentPassword, newPassword);
-      setDone(true);
+      const result = await changeOwnPassword(userProfile, currentPassword, newPassword);
+      if (result.clearedMandatoryFlag) {
+        setStatusMessage('تم تحديث كلمة المرور والتحقق منها عبر الخادم بنجاح. جارٍ فتح لوحة التحكم...');
+      } else {
+        setNeedsServerClear(true);
+        setStatusMessage(
+          'تم تحديث كلمة مرورك فعلياً في Firebase Auth وتوثيق العملية في سجل التدقيق. ولأن فك قيد التغيير الإلزامي محمي على مستوى قواعد الأمان (لا يمكن للعميل إزالته مباشرة)، يرجى نشر دالة الخادم المرفقة أو إبلاغ المدير لرفع القيد بعد مراجعة سجل التدقيق.'
+        );
+      }
     } catch (err) {
       setError(translateFirebaseAuthError(err).message);
     } finally {
@@ -497,100 +504,113 @@ export const ForcedPasswordChangeScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-dvh bg-black text-white flex items-center justify-center p-6">
-      <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#0b0b0d] p-6 sm:p-8 space-y-6">
-        <div className="flex items-center justify-between">
-          <BrandLogo size="sm" />
-          <button
-            type="button"
-            onClick={() => void logout()}
-            className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white min-h-[40px] px-2 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>خروج</span>
-          </button>
-        </div>
-
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#C9A84C]">
-            <KeyRound className="w-4 h-4" />
-            <span>تحديث إلزامي للأمان</span>
-          </div>
-          <h1 className="text-xl font-bold text-white">تغيير كلمة المرور قبل المتابعة</h1>
-          <p className="text-sm text-zinc-400 leading-relaxed">
-            أهلاً {userProfile.fullName}. طلبت الإدارة تعيين كلمة مرور شخصية جديدة لحسابك قبل استخدام النظام.
-          </p>
-        </div>
-
-        {error && (
-          <div className="rounded-lg border border-[#A52A2A] bg-[#A52A2A]/15 p-3 text-sm text-red-200 flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0 mt-0.5" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {done ? (
-          <div className="rounded-lg border border-emerald-700/60 bg-emerald-950/40 p-4 flex items-center gap-3 text-sm text-emerald-200">
-            <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-            <span>تم تحديث كلمة المرور بنجاح. جارٍ فتح لوحة التحكم...</span>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <label htmlFor="force-cur" className="block text-xs font-semibold text-zinc-300">
-                كلمة المرور الحالية
-              </label>
-              <input
-                id="force-cur"
-                type="password"
-                dir="ltr"
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3.5 text-sm text-white text-left focus:border-[#C9A84C] focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="force-new" className="block text-xs font-semibold text-zinc-300">
-                كلمة المرور الجديدة (8 أحرف على الأقل)
-              </label>
-              <input
-                id="force-new"
-                type="password"
-                dir="ltr"
-                required
-                minLength={8}
-                maxLength={72}
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3.5 text-sm text-white text-left focus:border-[#C9A84C] focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="force-confirm" className="block text-xs font-semibold text-zinc-300">
-                تأكيد كلمة المرور الجديدة
-              </label>
-              <input
-                id="force-confirm"
-                type="password"
-                dir="ltr"
-                required
-                minLength={8}
-                maxLength={72}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3.5 text-sm text-white text-left focus:border-[#C9A84C] focus:outline-none"
-              />
-            </div>
+    <div className="min-h-dvh bg-black text-white overflow-y-auto p-4 sm:p-6 pt-safe pb-safe px-safe">
+      <div className="min-h-full flex items-start sm:items-center justify-center py-4">
+        <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#0b0b0d] p-5 sm:p-8 space-y-5">
+          <div className="flex items-center justify-between gap-2">
+            <BrandLogo size="sm" />
             <button
-              type="submit"
-              disabled={submitting}
-              className="w-full min-h-[46px] rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] disabled:opacity-60 transition-colors cursor-pointer"
+              type="button"
+              onClick={() => void logout()}
+              className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white min-h-[40px] px-2 cursor-pointer shrink-0"
             >
-              {submitting ? 'جارٍ التحديث...' : 'حفظ كلمة المرور والمتابعة'}
+              <LogOut className="w-4 h-4" />
+              <span>خروج</span>
             </button>
-          </form>
-        )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#C9A84C]">
+              <KeyRound className="w-4 h-4 shrink-0" />
+              <span>تحديث إلزامي للأمان</span>
+            </div>
+            <h1 className="text-lg sm:text-xl font-bold text-white">تغيير كلمة المرور قبل المتابعة</h1>
+            <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+              أهلاً {userProfile.fullName}. طلبت الإدارة تعيين كلمة مرور شخصية جديدة لحسابك قبل استخدام النظام.
+            </p>
+          </div>
+
+          {error && (
+            <div className="rounded-lg border border-[#A52A2A] bg-[#A52A2A]/15 p-3 text-xs sm:text-sm text-red-200 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {statusMessage ? (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-emerald-700/60 bg-emerald-950/40 p-4 flex items-start gap-3 text-xs sm:text-sm text-emerald-200 leading-relaxed">
+                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                <span>{statusMessage}</span>
+              </div>
+              {needsServerClear && (
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  className="w-full min-h-[44px] rounded-lg border border-zinc-700 text-sm font-semibold text-white hover:border-[#C9A84C] cursor-pointer"
+                >
+                  تسجيل الخروج والعودة لاحقاً
+                </button>
+              )}
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label htmlFor="force-cur" className="block text-xs font-semibold text-zinc-300">
+                  كلمة المرور الحالية
+                </label>
+                <input
+                  id="force-cur"
+                  type="password"
+                  dir="ltr"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3.5 text-sm text-white text-left focus:border-[#C9A84C] focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="force-new" className="block text-xs font-semibold text-zinc-300">
+                  كلمة المرور الجديدة (8 أحرف على الأقل)
+                </label>
+                <input
+                  id="force-new"
+                  type="password"
+                  dir="ltr"
+                  required
+                  minLength={8}
+                  maxLength={72}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3.5 text-sm text-white text-left focus:border-[#C9A84C] focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="force-confirm" className="block text-xs font-semibold text-zinc-300">
+                  تأكيد كلمة المرور الجديدة
+                </label>
+                <input
+                  id="force-confirm"
+                  type="password"
+                  dir="ltr"
+                  required
+                  minLength={8}
+                  maxLength={72}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3.5 text-sm text-white text-left focus:border-[#C9A84C] focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full min-h-[46px] rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                {submitting ? 'جارٍ التحديث...' : 'حفظ كلمة المرور والمتابعة'}
+              </button>
+            </form>
+          )}
+        </div>
       </div>
     </div>
   );

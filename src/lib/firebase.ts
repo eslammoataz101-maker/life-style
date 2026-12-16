@@ -8,6 +8,7 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
   type Firestore,
+  type WriteBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -15,11 +16,13 @@ export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 
 // Enable Cloud Firestore offline persistence (multi-tab IndexedDB cache)
+// plus automatic long-polling detection for proxies/iframes/mobile networks.
 let firestoreInstance: Firestore;
 try {
   firestoreInstance = initializeFirestore(
     app,
     {
+      experimentalAutoDetectLongPolling: true,
       localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
       }),
@@ -84,6 +87,61 @@ export function handleFirestoreError(
   };
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
+}
+
+let pendingOfflineWrites = 0;
+const pendingWriteListeners = new Set<(count: number) => void>();
+
+function notifyPendingWrites(): void {
+  pendingWriteListeners.forEach((listener) => listener(pendingOfflineWrites));
+}
+
+export function getPendingWritesCount(): number {
+  return pendingOfflineWrites;
+}
+
+export function subscribePendingWrites(listener: (count: number) => void): () => void {
+  pendingWriteListeners.add(listener);
+  listener(pendingOfflineWrites);
+  return () => {
+    pendingWriteListeners.delete(listener);
+  };
+}
+
+/**
+ * Commits a Firestore WriteBatch safely in both online and offline modes.
+ * When offline, Firestore persists mutations into IndexedDB immediately while the commit
+ * promise awaits reconnection; this helper resolves promptly with queuedOffline: true and
+ * tracks the active pending-sync queue count until Firestore acknowledges the server write.
+ */
+export async function commitBatchWithSyncState(
+  batch: WriteBatch,
+  operationType: OperationType,
+  path: string
+): Promise<{ queuedOffline: boolean }> {
+  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  if (isOffline) {
+    pendingOfflineWrites += 1;
+    notifyPendingWrites();
+    void batch
+      .commit()
+      .catch((err) => {
+        console.error('Deferred offline batch commit error:', path, err);
+      })
+      .finally(() => {
+        pendingOfflineWrites = Math.max(0, pendingOfflineWrites - 1);
+        notifyPendingWrites();
+      });
+    await new Promise((resolve) => window.setTimeout(resolve, 120));
+    return { queuedOffline: true };
+  }
+
+  try {
+    await batch.commit();
+    return { queuedOffline: false };
+  } catch (error) {
+    handleFirestoreError(error, operationType, path);
+  }
 }
 
 async function testConnection() {

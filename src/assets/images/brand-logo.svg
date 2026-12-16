@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="LIFE STYLE GYM">
+  <rect width="512" height="512" fill="#000000"/>
+
+  <!-- Upper Shield Outline -->
+  <path
+    d="M126 226 L126 164 Q126 142 150 135 L234 114 M278 114 L362 135 Q386 142 386 164 L386 226"
+    fill="none"
+    stroke="#C9A84C"
+    stroke-width="7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Lower Shield Outline -->
+  <path
+    d="M126 306 L126 320 Q126 344 150 356 L242 400 Q256 407 270 400 L362 356 Q386 344 386 320 L386 306"
+    fill="none"
+    stroke="#C9A84C"
+    stroke-width="7"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Gold Barbell (3 Plates Each Side) -->
+  <g fill="#C9A84C">
+    <rect x="176" y="182" width="160" height="14" rx="4"/>
+    <rect x="140" y="169" width="12" height="40" rx="4"/>
+    <rect x="156" y="158" width="13" height="62" rx="4"/>
+    <rect x="173" y="148" width="15" height="82" rx="5"/>
+    <rect x="324" y="148" width="15" height="82" rx="5"/>
+    <rect x="343" y="158" width="13" height="62" rx="4"/>
+    <rect x="360" y="169" width="12" height="40" rx="4"/>
+  </g>
+
+  <!-- Central Lightning Bolt -->
+  <path
+    d="M250 92 L288 92 L265 162 L292 162 L235 236 L252 178 L228 178 Z"
+    fill="#C9A84C"
+    stroke="#000000"
+    stroke-width="8"
+    stroke-linejoin="miter"
+    paint-order="stroke fill"
+  />
+
+  <!-- Centered Wordmark: LIFE (White) + STYLE (Crimson Red #A52A2A), x: 52..460 -->
+  <g fill="#FFFFFF" transform="translate(-20 0)">
+    <path d="M72 234 H89 V283 H112 V298 H72 Z"/>
+    <path d="M121 234 H138 V298 H121 Z"/>
+    <path d="M148 234 H187 V249 H165 V260 H183 V274 H165 V298 H148 Z"/>
+    <path d="M196 234 H235 V249 H213 V259 H231 V273 H213 V283 H236 V298 H196 Z"/>
+  </g>
+  <g fill="#A52A2A" transform="translate(-20 0)">
+    <path d="M254 277 H271 C271 283 274 285 278 285 C282 285 284 283 284 279 C284 274 280 272 272 269 C261 265 255 260 255 249 C255 239 263 233 276 233 C290 233 298 240 298 252 H282 C282 247 280 245 276 245 C272 245 270 247 270 250 C270 254 274 256 282 259 C293 263 300 268 300 279 C300 291 291 299 277 299 C262 299 254 291 254 277 Z"/>
+    <path d="M304 234 H344 V249 H332 V298 H315 V249 H304 Z"/>
+    <path d="M344 234 H362 L370 258 L378 234 H396 L378 273 V 298 H361 V273 Z"/>
+    <path d="M401 234 H418 V283 H438 V298 H401 Z"/>
+    <path d="M443 234 H478 V248 H459 V259 H475 V273 H459 V284 H479 V298 H443 Z"/>
+  </g>
+
+  <!-- Lower Solid Flexed Biceps & Forearm Silhouette matching user's logo -->
+  <path
+    d="M192 310 C192 332 197 355 206 364 C216 373 234 374 256 379 C278 374 296 373 306 364 C315 355 320 332 320 310 L292 310 C292 320 288 329 283 334 C279 322 269 313 256 310 C243 313 233 322 229 334 C224 329 220 320 220 310 Z"
+    fill="#C9A84C"
+  />
+  <path
+    d="M225 329 C234 340 245 347 256 347 C267 347 278 340 287 329 M236 358 C248 364 264 364 276 358"
+    fill="none"
+    stroke="#000000"
+    stroke-width="4"
+    stroke-linecap="round"
+  />
+</svg>

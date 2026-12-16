@@ -5,7 +5,6 @@ import {
   getAuth,
   inMemoryPersistence,
   reauthenticateWithCredential,
-  sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
   signOut,
@@ -40,14 +39,21 @@ import {
   generateInternalAuthEmail,
   hashPhoneLookup,
   hashUsernameLookup,
-  isInternalAuthEmail,
   isValidEgyptianPhone,
   isValidEmail,
   isValidUsername,
   normalizeEgyptianPhone,
+  normalizeSearchText,
   normalizeUsername,
+  toWesternDigits,
   VALIDATION_LIMITS,
 } from '../utils/validation';
+
+const FUNCTIONS_BASE_URL = (import.meta.env.VITE_FUNCTIONS_BASE_URL || '').trim().replace(/\/+$/, '');
+
+export function hasCloudFunctionsConfigured(): boolean {
+  return FUNCTIONS_BASE_URL.startsWith('https://');
+}
 
 function summaryFieldForRole(role: UserRole): keyof Pick<
   AccountsSummary,
@@ -108,10 +114,11 @@ export interface FirstAdminSetupInput {
 
 /**
  * One-time secure first-run bootstrap for the initial Admin account.
- * Atomically locks /system/setup in Firestore Security Rules so public signup can never occur again.
+ * Always uses an opaque internal authEmail so personal recoveryEmail is NEVER placed in loginIndex.
  */
 export async function bootstrapFirstAdmin(input: FirstAdminSetupInput): Promise<void> {
   const fullName = input.fullName.trim();
+  const fullNameLower = normalizeSearchText(fullName);
   const username = normalizeUsername(input.username);
   const phone = normalizeEgyptianPhone(input.phone);
   const recoveryEmail = (input.recoveryEmail || '').trim().toLowerCase();
@@ -138,9 +145,8 @@ export async function bootstrapFirstAdmin(input: FirstAdminSetupInput): Promise<
     throw new Error('تم تهيئة النظام بالفعل من قبل. يرجى تسجيل الدخول بحسابك.');
   }
 
-  // If the admin provides a real recovery email, use it as Firebase Auth email so real password reset emails work!
-  // Otherwise use an opaque internal auth email.
-  const authEmail = recoveryEmail || generateInternalAuthEmail();
+  // SECURITY: Always use an opaque non-PII authEmail. Never expose recoveryEmail in loginIndex.
+  const authEmail = generateInternalAuthEmail();
   const cred = await createUserWithEmailAndPassword(auth, authEmail, input.password);
   const uid = cred.user.uid;
 
@@ -182,6 +188,7 @@ export async function bootstrapFirstAdmin(input: FirstAdminSetupInput): Promise<
     username,
     phone,
     fullName,
+    fullNameLower,
     role: 'admin',
     active: true,
     authEmail,
@@ -239,8 +246,8 @@ export async function bootstrapFirstAdmin(input: FirstAdminSetupInput): Promise<
 }
 
 /**
- * Logs in a user by Username, Egyptian Phone, or Email + Password.
- * Resolves username/phone via SHA-256 hashed /loginIndex/{hash} single-doc lookup.
+ * Logs in a user by Username or Egyptian Phone + Password.
+ * Resolves via SHA-256 hashed /loginIndex/{hash} -> strictly opaque internal authEmail (zero PII).
  */
 export async function loginWithIdentifier(identifier: string, password: string): Promise<UserAccount> {
   const raw = identifier.trim();
@@ -248,26 +255,21 @@ export async function loginWithIdentifier(identifier: string, password: string):
     throw new Error('يرجى إدخال اسم المستخدم أو رقم الهاتف وكلمة المرور.');
   }
 
-  let resolvedAuthEmail: string | null = null;
+  const normalizedPhone = normalizeEgyptianPhone(raw);
+  const isPhone = isValidEgyptianPhone(normalizedPhone);
+  const lookupHash = isPhone
+    ? await hashPhoneLookup(normalizedPhone)
+    : await hashUsernameLookup(raw);
 
-  if (raw.includes('@') && isValidEmail(raw)) {
-    resolvedAuthEmail = raw.toLowerCase();
-  } else {
-    const normalizedPhone = normalizeEgyptianPhone(raw);
-    const isPhone = isValidEgyptianPhone(normalizedPhone);
-    const lookupHash = isPhone
-      ? await hashPhoneLookup(normalizedPhone)
-      : await hashUsernameLookup(raw);
-
-    const path = `loginIndex/${lookupHash}`;
-    try {
-      const snap = await getDoc(doc(db, 'loginIndex', lookupHash));
-      if (snap.exists()) {
-        resolvedAuthEmail = String(snap.data().authEmail || '');
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.GET, path);
+  let resolvedAuthEmail = '';
+  const path = `loginIndex/${lookupHash}`;
+  try {
+    const snap = await getDoc(doc(db, 'loginIndex', lookupHash));
+    if (snap.exists()) {
+      resolvedAuthEmail = String(snap.data().authEmail || '');
     }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
   }
 
   if (!resolvedAuthEmail) {
@@ -315,12 +317,14 @@ export interface CreateAccountInput {
 /**
  * Admin creates a new account using an isolated secondary Firebase App instance
  * with inMemoryPersistence so the Admin session is NEVER interrupted or logged out.
+ * Always stores an opaque internal authEmail in Firebase Auth & loginIndex.
  */
 export async function createAccountAsAdmin(
   adminProfile: UserAccount,
   input: CreateAccountInput
 ): Promise<string> {
   const fullName = input.fullName.trim();
+  const fullNameLower = normalizeSearchText(fullName);
   const username = normalizeUsername(input.username);
   const phone = normalizeEgyptianPhone(input.phone);
   const recoveryEmail = (input.recoveryEmail || '').trim().toLowerCase();
@@ -348,7 +352,6 @@ export async function createAccountAsAdmin(
     hashPhoneLookup(phone),
   ]);
 
-  // Verify uniqueness before creating the Firebase Auth user
   try {
     const [existingU, existingP] = await Promise.all([
       getDoc(doc(db, 'loginIndex', uHash)),
@@ -367,10 +370,9 @@ export async function createAccountAsAdmin(
     handleFirestoreError(error, OperationType.GET, 'loginIndex');
   }
 
-  // Use recoveryEmail as Auth email when provided so official reset emails work; else opaque internal email
-  const authEmail = recoveryEmail || generateInternalAuthEmail();
+  // SECURITY: Strictly opaque internal authEmail — recoveryEmail is stored privately on /users/{uid} only.
+  const authEmail = generateInternalAuthEmail();
 
-  // Isolated secondary app — guarantees primary Admin session stays intact!
   const secondaryAppName = `lsg-admin-creator-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
   const secondaryAuth = getAuth(secondaryApp);
@@ -393,6 +395,7 @@ export async function createAccountAsAdmin(
     username,
     phone,
     fullName,
+    fullNameLower,
     role: input.role,
     active: true,
     authEmail,
@@ -434,8 +437,7 @@ export async function createAccountAsAdmin(
     updatedAt: now,
   });
 
-  const auditRef = doc(collection(db, 'auditLogs'));
-  batch.set(auditRef, {
+  batch.set(doc(collection(db, 'auditLogs')), {
     actorUid: adminProfile.uid,
     actorName: adminProfile.fullName,
     actorRole: 'admin',
@@ -472,6 +474,7 @@ export async function updateAccountAsAdmin(
   input: UpdateAccountInput
 ): Promise<void> {
   const fullName = input.fullName.trim();
+  const fullNameLower = normalizeSearchText(fullName);
   const username = normalizeUsername(input.username);
   const phone = normalizeEgyptianPhone(input.phone);
   const recoveryEmail = input.recoveryEmail.trim().toLowerCase();
@@ -523,10 +526,10 @@ export async function updateAccountAsAdmin(
 
   const updatePayload: Record<string, unknown> = {
     fullName,
+    fullNameLower,
     username,
     phone,
     recoveryEmail,
-    mustChangePassword: input.mustChangePassword,
     notes,
     updatedAt: now,
   };
@@ -534,6 +537,7 @@ export async function updateAccountAsAdmin(
   if (targetUser.uid !== adminProfile.uid) {
     updatePayload.role = input.role;
     updatePayload.assignedCoachId = assignedCoachId;
+    updatePayload.mustChangePassword = input.mustChangePassword;
   }
 
   batch.update(doc(db, 'users', targetUser.uid), updatePayload);
@@ -649,15 +653,20 @@ export async function toggleAccountActiveAsAdmin(
   }
 }
 
-export async function forcePasswordChangeNextLogin(
+export async function setMustChangePasswordAsAdmin(
   adminProfile: UserAccount,
-  targetUser: UserAccount
+  targetUser: UserAccount,
+  required: boolean
 ): Promise<void> {
+  if (targetUser.uid === adminProfile.uid) {
+    throw new Error('لا يمكنك تعديل حالة تغيير كلمة المرور الإلزامي لحسابك الخاص مباشرة.');
+  }
+
   const batch = writeBatch(db);
   const now = serverTimestamp();
 
   batch.update(doc(db, 'users', targetUser.uid), {
-    mustChangePassword: true,
+    mustChangePassword: required,
     updatedAt: now,
   });
 
@@ -665,10 +674,12 @@ export async function forcePasswordChangeNextLogin(
     actorUid: adminProfile.uid,
     actorName: adminProfile.fullName,
     actorRole: 'admin',
-    action: 'PASSWORD_CHANGE_FORCED',
+    action: required ? 'PASSWORD_CHANGE_FORCED' : 'USER_UPDATED',
     targetUid: targetUser.uid,
     targetLabel: `${targetUser.fullName} (${targetUser.username})`,
-    details: 'تم تفعيل إلزام المستخدم بتغيير كلمة المرور عند تسجيل الدخول القادم.',
+    details: required
+      ? 'تم تفعيل إلزام المستخدم بتغيير كلمة المرور عند تسجيل الدخول القادم.'
+      : 'تم رفع قيد تغيير كلمة المرور الإلزامي بعد التحقق الإداري.',
     createdAt: now,
   });
 
@@ -679,67 +690,90 @@ export async function forcePasswordChangeNextLogin(
   }
 }
 
-export async function sendAccountPasswordResetEmail(
-  adminProfile: UserAccount,
-  targetUser: UserAccount
+/**
+ * Calls the deployed Firebase Cloud Function to directly reset another user's password
+ * (requires Blaze plan + VITE_FUNCTIONS_BASE_URL configured).
+ */
+export async function adminResetPasswordViaFunction(
+  targetUid: string,
+  newPassword: string
 ): Promise<void> {
-  if (isInternalAuthEmail(targetUser.authEmail)) {
-    throw new Error(
-      'هذا الحساب مسجل ببريد داخلي تلقائي ولا يملك بريداً إلكترونياً حقيقياً. يتطلب تعيين كلمة مرور جديدة مباشرة دالة خادم (Cloud Function).'
-    );
+  if (!hasCloudFunctionsConfigured()) {
+    throw new Error('لم يتم ربط عنوان دوال الخادم (VITE_FUNCTIONS_BASE_URL) بعد.');
   }
+  const currentUser = auth.currentUser;
+  if (!currentUser) throw new Error('يرجى تسجيل الدخول أولاً.');
+  const idToken = await currentUser.getIdToken();
 
-  await sendPasswordResetEmail(auth, targetUser.authEmail);
-
-  const batch = writeBatch(db);
-  batch.set(doc(collection(db, 'auditLogs')), {
-    actorUid: adminProfile.uid,
-    actorName: adminProfile.fullName,
-    actorRole: 'admin',
-    action: 'PASSWORD_RESET_SENT',
-    targetUid: targetUser.uid,
-    targetLabel: `${targetUser.fullName} (${targetUser.username})`,
-    details: `تم إرسال رابط إعادة تعيين كلمة المرور إلى ${targetUser.authEmail}.`,
-    createdAt: serverTimestamp(),
+  const res = await fetch(`${FUNCTIONS_BASE_URL}/adminResetPassword`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ targetUid, newPassword }),
   });
 
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, 'auditLogs');
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) {
+    throw new Error(body.error || 'تعذر تنفيذ إعادة تعيين كلمة المرور عبر الخادم.');
   }
 }
 
+export interface PasswordChangeResult {
+  clearedMandatoryFlag: boolean;
+  requiresServerFunctionOrAdmin: boolean;
+}
+
+/**
+ * Changes the signed-in user's own password.
+ * - When mustChangePassword is true AND Cloud Functions are configured, calls
+ *   /completeMandatoryPasswordChange so the server atomically verifies the real password change
+ *   and clears mustChangePassword: false via Admin SDK (zero client bypass!).
+ * - When Cloud Functions are not configured (Starter Tier), changes the password in Firebase Auth
+ *   and records PASSWORD_CHANGED in /auditLogs, without attempting any insecure client write to
+ *   mustChangePassword (which firestore.rules strictly blocks).
+ */
 export async function changeOwnPassword(
   userProfile: UserAccount,
   currentPassword: string,
   newPassword: string
-): Promise<void> {
+): Promise<PasswordChangeResult> {
   const currentUser = auth.currentUser;
   if (!currentUser || !currentUser.email) {
     throw new Error('يرجى تسجيل الدخول أولاً.');
   }
-  if (newPassword.length < VALIDATION_LIMITS.passwordMin) {
-    throw new Error('كلمة المرور الجديدة يجب أن لا تقل عن 8 أحرف.');
+  if (newPassword.length < VALIDATION_LIMITS.passwordMin || newPassword.length > VALIDATION_LIMITS.passwordMax) {
+    throw new Error('كلمة المرور الجديدة يجب أن تكون بين 8 و72 حرفاً.');
   }
   if (currentPassword === newPassword) {
     throw new Error('كلمة المرور الجديدة يجب أن تختلف عن كلمة المرور الحالية.');
   }
 
+  // Server-verified mandatory password change path (Blaze Cloud Function)
+  if (userProfile.mustChangePassword && hasCloudFunctionsConfigured()) {
+    const idToken = await currentUser.getIdToken();
+    const res = await fetch(`${FUNCTIONS_BASE_URL}/completeMandatoryPasswordChange`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      throw new Error(body.error || 'تعذر إتمام تغيير كلمة المرور عبر الخادم.');
+    }
+    return { clearedMandatoryFlag: true, requiresServerFunctionOrAdmin: false };
+  }
+
+  // Client-side Firebase Auth real password update + immutable audit log
   const credential = EmailAuthProvider.credential(currentUser.email, currentPassword);
   await reauthenticateWithCredential(currentUser, credential);
   await updatePassword(currentUser, newPassword);
 
   const batch = writeBatch(db);
-  const now = serverTimestamp();
-
-  if (userProfile.mustChangePassword) {
-    batch.update(doc(db, 'users', userProfile.uid), {
-      mustChangePassword: false,
-      updatedAt: now,
-    });
-  }
-
   batch.set(doc(collection(db, 'auditLogs')), {
     actorUid: userProfile.uid,
     actorName: userProfile.fullName,
@@ -748,14 +782,19 @@ export async function changeOwnPassword(
     targetUid: userProfile.uid,
     targetLabel: `${userProfile.fullName} (${userProfile.username})`,
     details: 'قام المستخدم بتغيير كلمة المرور الخاصة به بنجاح.',
-    createdAt: now,
+    createdAt: serverTimestamp(),
   });
 
   try {
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `users/${userProfile.uid}`);
+    handleFirestoreError(error, OperationType.CREATE, 'auditLogs');
   }
+
+  return {
+    clearedMandatoryFlag: !userProfile.mustChangePassword,
+    requiresServerFunctionOrAdmin: userProfile.mustChangePassword,
+  };
 }
 
 export async function updateOwnProfilePreferences(
@@ -783,32 +822,168 @@ export async function updateOwnProfilePreferences(
   }
 }
 
+export interface UpdateSystemSettingsInput {
+  gymName: string;
+  gymNameEn: string;
+  phone: string;
+  address: string;
+  workingHours: string;
+  bookingCancelHoursBefore?: number;
+  expiredCheckInMode?: 'block' | 'allow_with_warning';
+  autoCloseVisitsTime?: string;
+  gymCapacity?: number;
+  crowdLowMaxPct?: number;
+  crowdMediumMaxPct?: number;
+  qrRefreshSeconds?: number;
+  geofenceEnabled?: boolean;
+  gymLatitude?: number;
+  gymLongitude?: number;
+  geofenceRadiusMeters?: number;
+  whatsappTemplateExpiring?: string;
+  whatsappTemplateDebt?: string;
+  whatsappTemplateAbsent?: string;
+}
+
 export async function updateSystemSettings(
   adminProfile: UserAccount,
-  updates: Pick<SystemSettings, 'gymName' | 'gymNameEn' | 'phone' | 'address' | 'workingHours'>
+  updates: UpdateSystemSettingsInput
 ): Promise<void> {
+  if (adminProfile.role !== 'admin') {
+    throw new Error('تحديث إعدادات النادي متاح لمدير النظام فقط.');
+  }
+
   const gymName = updates.gymName.trim();
   const gymNameEn = updates.gymNameEn.trim();
-  const phone = updates.phone.trim();
+  const phone = toWesternDigits(updates.phone).trim();
   const address = updates.address.trim();
   const workingHours = updates.workingHours.trim();
 
   if (gymName.length < 2 || gymNameEn.length < 2) {
     throw new Error('يرجى إدخال اسم النادي بالعربية والإنجليزية.');
   }
+  if (!/^[0-9+\-\s]{11,15}$/.test(phone)) {
+    throw new Error('يرجى إدخال رقم هاتف استقبال صحيح (11 إلى 15 رقماً).');
+  }
+  if (address.length > 300 || workingHours.length > 120) {
+    throw new Error('طول العنوان أو مواعيد العمل يتجاوز الحد المسموح.');
+  }
 
-  const batch = writeBatch(db);
-  const now = serverTimestamp();
-
-  batch.update(doc(db, 'system', 'settings'), {
+  const payload: Record<string, unknown> = {
     gymName,
     gymNameEn,
     phone,
     address,
     workingHours,
-    updatedAt: now,
+    updatedAt: serverTimestamp(),
     updatedBy: adminProfile.uid,
-  });
+  };
+
+  if (typeof updates.bookingCancelHoursBefore === 'number') {
+    const rounded = Math.trunc(updates.bookingCancelHoursBefore);
+    if (!Number.isFinite(rounded) || rounded < 0 || rounded > 72) {
+      throw new Error('مهلة إلغاء حجز الحصة يجب أن تكون بين 0 و72 ساعة.');
+    }
+    payload.bookingCancelHoursBefore = rounded;
+  }
+
+  if (updates.expiredCheckInMode !== undefined) {
+    if (
+      updates.expiredCheckInMode !== 'block' &&
+      updates.expiredCheckInMode !== 'allow_with_warning'
+    ) {
+      throw new Error('قيمة وضع الدخول للاشتراكات المنتهية غير صالحة.');
+    }
+    payload.expiredCheckInMode = updates.expiredCheckInMode;
+  }
+
+  if (updates.autoCloseVisitsTime !== undefined) {
+    const cleanTime = toWesternDigits(updates.autoCloseVisitsTime).trim();
+    if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(cleanTime)) {
+      throw new Error('وقت الإغلاق التلقائي للزيارات يجب أن يكون بصيغة HH:MM (مثال 23:59).');
+    }
+    payload.autoCloseVisitsTime = cleanTime;
+  }
+
+  if (typeof updates.gymCapacity === 'number') {
+    const cap = Math.trunc(updates.gymCapacity);
+    if (!Number.isFinite(cap) || cap < 10 || cap > 1000) {
+      throw new Error('السعة الاستيعابية للنادي يجب أن تكون بين 10 و1000 عضو.');
+    }
+    payload.gymCapacity = cap;
+  }
+
+  if (typeof updates.crowdLowMaxPct === 'number') {
+    const low = Math.trunc(updates.crowdLowMaxPct);
+    if (!Number.isFinite(low) || low < 10 || low > 80) {
+      throw new Error('حد الازدحام المنخفض يجب أن يكون بين 10% و80%.');
+    }
+    payload.crowdLowMaxPct = low;
+  }
+
+  if (typeof updates.crowdMediumMaxPct === 'number') {
+    const med = Math.trunc(updates.crowdMediumMaxPct);
+    if (!Number.isFinite(med) || med < 20 || med > 95) {
+      throw new Error('حد الازدحام المتوسط يجب أن يكون بين 20% و95%.');
+    }
+    const effectiveLow =
+      typeof payload.crowdLowMaxPct === 'number' ? (payload.crowdLowMaxPct as number) : 40;
+    if (med <= effectiveLow) {
+      throw new Error('حد الازدحام المتوسط يجب أن يكون أكبر من حد الازدحام المنخفض.');
+    }
+    payload.crowdMediumMaxPct = med;
+  }
+
+  if (typeof updates.qrRefreshSeconds === 'number') {
+    const qrSec = Math.trunc(updates.qrRefreshSeconds);
+    if (!Number.isFinite(qrSec) || qrSec < 30 || qrSec > 180) {
+      throw new Error('مدة تجديد رمز الكيوسك الدوّار يجب أن تكون بين 30 و180 ثانية.');
+    }
+    payload.qrRefreshSeconds = qrSec;
+  }
+
+  if (typeof updates.geofenceEnabled === 'boolean') {
+    payload.geofenceEnabled = updates.geofenceEnabled;
+  }
+
+  if (typeof updates.gymLatitude === 'number') {
+    if (!Number.isFinite(updates.gymLatitude) || updates.gymLatitude < -90 || updates.gymLatitude > 90) {
+      throw new Error('خط العرض الجغرافي يجب أن يكون بين -90 و90.');
+    }
+    payload.gymLatitude = Number(updates.gymLatitude.toFixed(6));
+  }
+
+  if (typeof updates.gymLongitude === 'number') {
+    if (!Number.isFinite(updates.gymLongitude) || updates.gymLongitude < -180 || updates.gymLongitude > 180) {
+      throw new Error('خط الطول الجغرافي يجب أن يكون بين -180 و180.');
+    }
+    payload.gymLongitude = Number(updates.gymLongitude.toFixed(6));
+  }
+
+  if (typeof updates.geofenceRadiusMeters === 'number') {
+    const rad = Math.trunc(updates.geofenceRadiusMeters);
+    if (!Number.isFinite(rad) || rad < 25 || rad > 2000) {
+      throw new Error('نصف القطر الجغرافي المسموح يجب أن يكون بين 25 و2000 متر.');
+    }
+    payload.geofenceRadiusMeters = rad;
+  }
+
+  const checkTemplate = (val: string | undefined, key: string, label: string) => {
+    if (val === undefined) return;
+    const trimmed = val.trim();
+    if (trimmed.length > 500) {
+      throw new Error(`${label} يجب أن لا يتجاوز 500 حرف.`);
+    }
+    payload[key] = trimmed;
+  };
+  checkTemplate(updates.whatsappTemplateExpiring, 'whatsappTemplateExpiring', 'قالب تنبيه انتهاء الاشتراك');
+  checkTemplate(updates.whatsappTemplateDebt, 'whatsappTemplateDebt', 'قالب تذكير المديونية');
+  checkTemplate(updates.whatsappTemplateAbsent, 'whatsappTemplateAbsent', 'قالب متابعة الغائبين');
+
+  const batch = writeBatch(db);
+  const now = serverTimestamp();
+  payload.updatedAt = now;
+
+  batch.update(doc(db, 'system', 'settings'), payload);
 
   batch.set(doc(collection(db, 'auditLogs')), {
     actorUid: adminProfile.uid,
@@ -817,7 +992,7 @@ export async function updateSystemSettings(
     action: 'SETTINGS_UPDATED',
     targetUid: 'settings',
     targetLabel: gymName,
-    details: 'تم تحديث إعدادات النادي الأساسية.',
+    details: 'تم تحديث إعدادات النادي وقواعد الحضور والكيوسك وقوالب الواتساب.',
     createdAt: now,
   });
 
@@ -834,9 +1009,6 @@ export interface PaginatedResult<T> {
   hasMore: boolean;
 }
 
-/**
- * Paginated, rule-compliant user listing to minimize Firestore reads.
- */
 export async function listUsersPaginated(
   viewer: UserAccount,
   options: { roleFilter?: UserRole | 'all'; pageSize?: number; cursor?: DocumentSnapshot | null } = {}
@@ -881,17 +1053,153 @@ export async function listUsersPaginated(
   }
 }
 
+/**
+ * Global Firestore search across ALL authorized users (not limited to currently loaded page).
+ * Uses zero-composite-index Firestore range/equality queries while strictly honoring RBAC rules.
+ */
+export async function searchUsersGlobal(
+  viewer: UserAccount,
+  rawQuery: string,
+  roleFilter: UserRole | 'all' = 'all'
+): Promise<UserAccount[]> {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return [];
+
+  const normText = normalizeSearchText(trimmed);
+  const normUser = normalizeUsername(trimmed);
+  const normPhone = normalizeEgyptianPhone(trimmed);
+  const isDigitsOnly = /^[0-9]+$/.test(normPhone) && normPhone.length >= 2;
+  const usersRef = collection(db, 'users');
+
+  const matchesViewerFilter = (u: UserAccount) => {
+    if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+    return true;
+  };
+
+  try {
+    if (viewer.role === 'admin') {
+      const queries: Promise<UserAccount[]>[] = [];
+
+      // 1. Prefix search on normalized fullNameLower (auto single-field index)
+      queries.push(
+        getDocs(
+          query(
+            usersRef,
+            where('fullNameLower', '>=', normText),
+            where('fullNameLower', '<=', `${normText}\uf8ff`),
+            limit(25)
+          )
+        ).then((s) => s.docs.map((d) => d.data() as UserAccount))
+      );
+
+      // 2. Prefix search on raw fullName (covers legacy docs created before fullNameLower)
+      queries.push(
+        getDocs(
+          query(
+            usersRef,
+            where('fullName', '>=', trimmed),
+            where('fullName', '<=', `${trimmed}\uf8ff`),
+            limit(25)
+          )
+        ).then((s) => s.docs.map((d) => d.data() as UserAccount))
+      );
+
+      // 3. Prefix search on username
+      if (/^[a-z0-9._-]+$/.test(normUser)) {
+        queries.push(
+          getDocs(
+            query(
+              usersRef,
+              where('username', '>=', normUser),
+              where('username', '<=', `${normUser}\uf8ff`),
+              limit(25)
+            )
+          ).then((s) => s.docs.map((d) => d.data() as UserAccount))
+        );
+      }
+
+      // 4. Prefix search on phone
+      if (isDigitsOnly) {
+        queries.push(
+          getDocs(
+            query(
+              usersRef,
+              where('phone', '>=', normPhone),
+              where('phone', '<=', `${normPhone}\uf8ff`),
+              limit(25)
+            )
+          ).then((s) => s.docs.map((d) => d.data() as UserAccount))
+        );
+      }
+
+      const batches = await Promise.all(queries);
+      const map = new Map<string, UserAccount>();
+      for (const list of batches) {
+        for (const u of list) {
+          if (matchesViewerFilter(u)) {
+            map.set(u.uid, u);
+          }
+        }
+      }
+      return Array.from(map.values());
+    }
+
+    // Staff & Coach: strictly enforce RBAC where clauses required by firestore.rules
+    const baseConstraints: QueryConstraint[] =
+      viewer.role === 'staff'
+        ? roleFilter === 'trainee' || roleFilter === 'coach'
+          ? [where('role', '==', roleFilter)]
+          : [where('role', 'in', ['trainee', 'coach'])]
+        : viewer.role === 'coach'
+          ? [where('role', '==', 'trainee'), where('assignedCoachId', '==', viewer.uid)]
+          : [];
+
+    if (baseConstraints.length === 0) return [];
+
+    // Fast exact lookup for phone or username via automatic index merge
+    if (isValidEgyptianPhone(normPhone)) {
+      const snap = await getDocs(
+        query(usersRef, ...baseConstraints, where('phone', '==', normPhone), limit(10))
+      );
+      if (!snap.empty) {
+        return snap.docs.map((d) => d.data() as UserAccount);
+      }
+    }
+
+    // Bounded multi-page scan (up to 250 authorized docs) for substring/partial Arabic name/phone/username matches
+    const results: UserAccount[] = [];
+    let scanCursor: DocumentSnapshot | null = null;
+    for (let page = 0; page < 5; page++) {
+      const pageConstraints: QueryConstraint[] = [...baseConstraints];
+      if (scanCursor) pageConstraints.push(startAfter(scanCursor));
+      pageConstraints.push(limit(50));
+
+      const snap = await getDocs(query(usersRef, ...pageConstraints));
+      for (const docSnap of snap.docs) {
+        const u = docSnap.data() as UserAccount;
+        const nameNorm = u.fullNameLower || normalizeSearchText(u.fullName);
+        if (
+          nameNorm.includes(normText) ||
+          u.username.includes(normUser) ||
+          (isDigitsOnly && u.phone.includes(normPhone))
+        ) {
+          results.push(u);
+        }
+      }
+      if (snap.docs.length < 50 || results.length >= 40) break;
+      scanCursor = snap.docs[snap.docs.length - 1];
+    }
+    return results;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'users');
+  }
+}
+
 export async function listCoachesForSelection(): Promise<UserAccount[]> {
   try {
-    const q = query(
-      collection(db, 'users'),
-      where('role', '==', 'coach'),
-      limit(50)
-    );
+    const q = query(collection(db, 'users'), where('role', '==', 'coach'), limit(50));
     const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => d.data() as UserAccount)
-      .filter((u) => u.active);
+    return snap.docs.map((d) => d.data() as UserAccount).filter((u) => u.active);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, 'users');
   }

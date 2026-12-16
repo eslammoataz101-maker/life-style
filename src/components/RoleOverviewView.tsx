@@ -1,6 +1,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, KeyRound, ShieldCheck, Sliders, Users } from 'lucide-react';
+import {
+  ArrowLeft,
+  Banknote,
+  BarChart3,
+  CalendarDays,
+  CreditCard,
+  Dumbbell,
+  KeyRound,
+  QrCode,
+  ShieldCheck,
+  Sliders,
+  Ticket,
+  Trophy,
+  UserCheck,
+  Users,
+  Video,
+  Wallet,
+} from 'lucide-react';
 import { getAccountsSummary } from '../services/authService';
+import { GymCrowdCard } from './GymCrowdCard';
 import {
   ROLE_DESCRIPTIONS_AR,
   ROLE_LABELS_AR,
@@ -8,7 +26,24 @@ import {
   type UserAccount,
 } from '../types/auth';
 
-export type Phase1Tab = 'overview' | 'users' | 'audit' | 'settings' | 'profile';
+export type Phase1Tab =
+  | 'overview'
+  | 'attendance'
+  | 'members'
+  | 'subscriptions'
+  | 'schedule'
+  | 'coaches'
+  | 'finance'
+  | 'earnings'
+  | 'reports'
+  | 'exercises'
+  | 'community'
+  | 'sports'
+  | 'plans'
+  | 'users'
+  | 'audit'
+  | 'settings'
+  | 'profile';
 
 interface RoleOverviewViewProps {
   userProfile: UserAccount;
@@ -39,7 +74,7 @@ const ROLE_MATRIX: {
   },
   {
     role: 'المتدرب (Trainee)',
-    scope: 'قراءة بياناته فقط، وتعديل صورته الشخصية وخيار لوحة المتصدرين وكلمة المرور (والحضور في المرحلة 4).',
+    scope: 'قراءة بياناته فقط، وتسجيل الحضور عبر QR الاستقبال، وتعديل صورته الشخصية وخيار لوحة المتصدرين وكلمة المرور.',
     enforcedBy: 'قيد uid == request.auth.uid + affectedKeys().hasOnly',
   },
 ];
@@ -77,7 +112,7 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-zinc-900">
         <div className="space-y-1.5">
           <p className="text-xs font-semibold text-[#C9A84C]">
-            {gymName} · المرحلة الأولى: المصادقة والصلاحيات وقواعد الأمان
+            {gymName} · نظام إدارة النادي الرياضي
           </p>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
             مرحباً، {userProfile.fullName}
@@ -88,22 +123,118 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {userProfile.role !== 'trainee' && (
+          <button
+            type="button"
+            onClick={() => onNavigate('attendance')}
+            className="min-h-[44px] px-4 rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <QrCode className="w-4 h-4" />
+            <span>
+              {userProfile.role === 'coach'
+                ? 'حضور وخطط متدربيك'
+                : 'الحضور وQR الاستقبال'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('members')}
+            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Users className="w-4 h-4" />
+            <span>
+              {userProfile.role === 'trainee'
+                ? 'ملف عضويتي'
+                : userProfile.role === 'coach'
+                  ? 'متدربوك المعيّنون'
+                  : 'إدارة الأعضاء'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('subscriptions')}
+            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <CreditCard className="w-4 h-4" />
+            <span>الاشتراكات</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('schedule')}
+            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <CalendarDays className="w-4 h-4" />
+            <span>الجدول الأسبوعي</span>
+          </button>
+          {(userProfile.role === 'admin' || userProfile.role === 'staff') && (
+            <>
+              <button
+                type="button"
+                onClick={() => onNavigate('coaches')}
+                className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <UserCheck className="w-4 h-4" />
+                <span>المدربون</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('finance')}
+                className="min-h-[44px] px-4 rounded-lg border border-[#C9A84C]/40 bg-[#0b0b0d] text-[#C9A84C] font-bold text-sm hover:bg-[#C9A84C]/10 inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Wallet className="w-4 h-4" />
+                <span>المالية والخزينة</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('reports')}
+                className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <BarChart3 className="w-4 h-4" />
+                <span>التقارير</span>
+              </button>
+            </>
+          )}
+          {userProfile.role === 'coach' && (
             <button
               type="button"
-              onClick={() => onNavigate('users')}
-              className="min-h-[44px] px-4 rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => onNavigate('earnings')}
+              className="min-h-[44px] px-4 rounded-lg border border-[#C9A84C]/40 bg-[#0b0b0d] text-[#C9A84C] font-bold text-sm hover:bg-[#C9A84C]/10 inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Users className="w-4 h-4" />
-              <span>
-                {isAdmin
-                  ? 'إدارة الحسابات'
-                  : userProfile.role === 'staff'
-                    ? 'عرض الأعضاء والمدربين'
-                    : 'متدربوك المعيّنون'}
-              </span>
+              <Banknote className="w-4 h-4" />
+              <span>كشف مستحقاتي</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => onNavigate('sports')}
+            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Dumbbell className="w-4 h-4" />
+            <span>الأنشطة</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('plans')}
+            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Ticket className="w-4 h-4" />
+            <span>الباقات</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('exercises')}
+            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Video className="w-4 h-4" />
+            <span>مكتبة التمارين</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('community')}
+            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Trophy className="w-4 h-4" />
+            <span>المتصدرون والشارات</span>
+          </button>
           <button
             type="button"
             onClick={() => onNavigate('profile')}
@@ -115,15 +246,18 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
         </div>
       </div>
 
+      {/* Live Gym Crowd Occupancy Widget */}
+      <GymCrowdCard currentUser={userProfile} compact />
+
       {/* Admin Real KPI Row (1 Firestore read via summary/accounts!) */}
       {isAdmin && (
         <section className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
             <h2 className="text-sm font-bold text-zinc-300">ملخص الحسابات الفعلي</h2>
             <span className="text-xs text-zinc-500">يُقرأ من مستند ملخص واحد لتقليل استهلاك Firestore</span>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 min-[340px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {[
               { label: 'إجمالي الحسابات', value: summary?.totalUsers ?? 0, accent: 'text-white' },
               { label: 'المتدربون النشطون', value: summary?.activeTrainees ?? 0, accent: 'text-[#C9A84C]' },
@@ -136,7 +270,7 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
             ].map((stat) => (
               <div
                 key={stat.label}
-                className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-5 space-y-2"
+                className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 sm:p-5 space-y-2"
               >
                 <p className="text-xs text-zinc-400">{stat.label}</p>
                 {loadingSummary ? (
@@ -154,7 +288,7 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
 
       {/* Role Security Matrix (Verifiable in Phase 1) */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <h2 className="text-sm font-bold text-zinc-300">مصفوفة الصلاحيات المطبّقة في قواعد الأمان</h2>
           <span className="text-xs text-[#C9A84C]">دورك الحالي: {ROLE_LABELS_AR[userProfile.role]}</span>
         </div>
@@ -165,11 +299,11 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
               key={row.role}
               className="p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-2"
             >
-              <div className="space-y-0.5">
+              <div className="space-y-0.5 min-w-0">
                 <p className="text-sm font-bold text-white">{row.role}</p>
                 <p className="text-xs text-zinc-400 leading-relaxed">{row.scope}</p>
               </div>
-              <span className="text-xs font-mono-num text-zinc-500 lg:text-left shrink-0">
+              <span className="text-xs font-mono-num text-zinc-500 lg:text-left break-words lg:shrink-0">
                 {row.enforcedBy}
               </span>
             </div>

@@ -70,6 +70,17 @@ export function normalizeUsername(raw: string): string {
   return toWesternDigits(raw).trim().toLowerCase();
 }
 
+export function normalizeSearchText(raw: string): string {
+  return toWesternDigits(raw)
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, '') // strip Arabic diacritics
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ');
+}
+
 export function isValidUsername(username: string): boolean {
   return VALIDATION_LIMITS.usernameRegex.test(normalizeUsername(username));
 }
@@ -80,7 +91,7 @@ export function isValidEmail(email: string): boolean {
 }
 
 export function isInternalAuthEmail(email: string): boolean {
-  return email.toLowerCase().endsWith(`@${VALIDATION_LIMITS.internalAuthDomain}`);
+  return /^acc_[a-f0-9]{16}@auth\.lifestylegym\.eg$/i.test(email.trim());
 }
 
 export function generateInternalAuthEmail(): string {
@@ -141,6 +152,51 @@ export function formatEGP(amount: number): string {
 }
 
 /**
+ * Parses an integer from user input that may contain Arabic-Indic digits (٠-٩).
+ */
+export function parseLocalizedInt(raw: string): number {
+  const clean = toWesternDigits(raw).replace(/[^0-9-]/g, '');
+  if (!clean || clean === '-') return Number.NaN;
+  return Number.parseInt(clean, 10);
+}
+
+/**
+ * Parses a decimal number from user input that may contain Arabic-Indic digits or Arabic decimal separators.
+ */
+export function parseLocalizedFloat(raw: string): number {
+  const clean = toWesternDigits(raw)
+    .replace(/[٫,]/g, '.')
+    .replace(/[^0-9.-]/g, '');
+  if (!clean || clean === '-' || clean === '.') return Number.NaN;
+  return Number.parseFloat(clean);
+}
+
+/**
+ * Returns today's date in Africa/Cairo timezone formatted as YYYY-MM-DD.
+ */
+export function getCairoTodayKey(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === 'year')?.value ?? '2026';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Builds an Egyptian WhatsApp deep link (https://wa.me/20...) with a prefilled Arabic message.
+ */
+export function buildWhatsAppUrl(egyptianPhone: string, message: string): string {
+  const normalized = normalizeEgyptianPhone(egyptianPhone);
+  const intl = normalized.startsWith('0') ? `20${normalized.slice(1)}` : normalized;
+  return `https://wa.me/${intl}?text=${encodeURIComponent(message)}`;
+}
+
+/**
  * Compresses an uploaded image file to a small 160x160 JPEG Data URL (<= 40KB)
  * to keep Firestore documents lightweight and fast offline.
  */
@@ -184,6 +240,55 @@ export async function compressAvatarToDataUrl(file: File): Promise<string> {
       throw new Error('تعذر ضغط الصورة للحد المسموح. يرجى اختيار صورة أخرى.');
     }
     return dataUrl;
+  } finally {
+    URL.revokeObjectURL(imageBitmapUrl);
+  }
+}
+
+/**
+ * Compresses an invoice/receipt photo while preserving aspect ratio into a
+ * compact JPEG Data URL (<= 44KB) so it stores directly in Firestore without
+ * requiring Cloud Storage and satisfies `isValidPhotoUrl` in firestore.rules.
+ */
+export async function compressInvoicePhotoToDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('يرجى اختيار ملف صورة صالح للفاتورة (JPG أو PNG أو WebP).');
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('حجم صورة الفاتورة كبير جداً. الحد الأقصى 10 ميجابايت.');
+  }
+
+  const imageBitmapUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('تعذر قراءة صورة الفاتورة المختارة.'));
+      el.src = imageBitmapUrl;
+    });
+
+    const maxDims = [680, 540, 420, 320];
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('تعذر معالجة صورة الفاتورة.');
+
+    for (const maxDim of maxDims) {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      for (let quality = 0.78; quality >= 0.32; quality -= 0.1) {
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        if (dataUrl.length <= 43500) {
+          return dataUrl;
+        }
+      }
+    }
+
+    throw new Error('تعذر ضغط صورة الفاتورة للحد المسموح (44 كيلوبايت). يرجى اختيار صورة أوضح وأصغر.');
   } finally {
     URL.revokeObjectURL(imageBitmapUrl);
   }

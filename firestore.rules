@@ -9,7 +9,7 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Global Primitives & Role Helpers
+    // Global Primitives & Role Helpers (Zero Hardcoded Admin Emails)
     // =========================================================================
 
     function isSignedIn() {
@@ -32,8 +32,34 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isValidDateStr(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidOptionalDateStr(val) {
+      return val == '' || isValidDateStr(val);
+    }
+
+    function isValidTimeStr(val) {
+      return val is string && val.size() == 5 && val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
     function isValidEmail(val) {
       return isValidString(val, 5, 150) && val.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
+    }
+
+    function isValidEgyptianPhone(val) {
+      return isValidString(val, 11, 11) && val.matches('^01[0125][0-9]{8}$');
+    }
+
+    // Strict opaque internal auth email — guarantees personal recovery emails are NEVER stored in loginIndex
+    function isValidOpaqueAuthEmail(val) {
+      return isValidString(val, 25, 80)
+        && val.matches('^acc_[a-f0-9]{16}@auth\\.lifestylegym\\.eg$');
     }
 
     function isValidPhotoUrl(val) {
@@ -44,6 +70,20 @@ service cloud.firestore {
           || (val.size() <= 500 && val.matches('^https://.*$'))
           || val.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
         );
+    }
+
+    function isValidStringList(arr, minLen, maxLen) {
+      return arr is list
+        && arr.size() >= minLen
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 128));
+    }
+
+    function isValidNumberList(arr, minLen, maxLen) {
+      return arr is list
+        && arr.size() >= minLen
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is number && arr[0] >= 0 && arr[0] <= 6));
     }
 
     function isValidRole(role) {
@@ -61,7 +101,121 @@ service cloud.firestore {
         'PASSWORD_RESET_SENT',
         'PASSWORD_CHANGE_FORCED',
         'PASSWORD_CHANGED',
-        'SETTINGS_UPDATED'
+        'SETTINGS_UPDATED',
+        'SPORT_CREATED',
+        'SPORT_UPDATED',
+        'SPORT_ARCHIVED',
+        'SPORT_RESTORED',
+        'PLAN_CREATED',
+        'PLAN_UPDATED',
+        'PLAN_ARCHIVED',
+        'PLAN_RESTORED',
+        'MEMBER_CREATED',
+        'MEMBER_UPDATED',
+        'MEMBER_DISABLED',
+        'MEMBER_ENABLED',
+        'MEASUREMENT_RECORDED',
+        'COACH_NOTE_UPDATED',
+        'SUBSCRIPTION_CREATED',
+        'SUBSCRIPTION_RENEWED',
+        'SUBSCRIPTION_UPGRADED',
+        'SUBSCRIPTION_FROZEN',
+        'SUBSCRIPTION_UNFROZEN',
+        'SUBSCRIPTION_CANCELLED',
+        'PAYMENT_RECORDED',
+        'PAYMENT_VOIDED',
+        'COACH_PROFILE_UPDATED',
+        'COACH_COMPENSATION_UPDATED',
+        'CLASS_CREATED',
+        'CLASS_UPDATED',
+        'CLASS_ARCHIVED',
+        'BOOKING_CREATED',
+        'BOOKING_CANCELLED',
+        'INCOME_RECORDED',
+        'INCOME_VOIDED',
+        'EXPENSE_RECORDED',
+        'EXPENSE_VOIDED',
+        'COACH_PAYOUT_RECORDED',
+        'COACH_PAYOUT_VOIDED',
+        'CASH_CLOSING_CREATED',
+        'CASH_CLOSING_VOIDED',
+        'ATTENDANCE_CHECKED_IN',
+        'ATTENDANCE_CHECKED_OUT',
+        'ATTENDANCE_CORRECTED',
+        'ATTENDANCE_VOIDED',
+        'RECEPTION_QR_ROTATED',
+        'WORKOUT_PLAN_SAVED',
+        'EXERCISE_CREATED',
+        'EXERCISE_UPDATED',
+        'EXERCISE_ARCHIVED',
+        'GYM_CROWD_UPDATED',
+        'FINANCE_SETTINGS_UPDATED',
+        'INCOME_CATEGORY_SAVED',
+        'INCOME_CATEGORY_ARCHIVED',
+        'EXPENSE_CATEGORY_SAVED',
+        'EXPENSE_CATEGORY_ARCHIVED',
+        'EXPENSE_APPROVED',
+        'INSTALLMENT_SAVED',
+        'PAYROLL_RUN_CREATED',
+        'ADVANCE_RECORDED',
+        'ADVANCE_VOIDED',
+        'CLASS_DELIVERED_LOGGED',
+        'CLASS_DELIVERED_VOIDED',
+        'FINANCE_SUMMARIES_REBUILT'
+      ];
+    }
+
+    function isStaffAllowedAuditAction(action) {
+      return action in [
+        'USER_CREATED',
+        'USER_UPDATED',
+        'PASSWORD_CHANGED',
+        'PLAN_CREATED',
+        'PLAN_UPDATED',
+        'PLAN_ARCHIVED',
+        'PLAN_RESTORED',
+        'MEMBER_CREATED',
+        'MEMBER_UPDATED',
+        'MEMBER_DISABLED',
+        'MEMBER_ENABLED',
+        'MEASUREMENT_RECORDED',
+        'SUBSCRIPTION_CREATED',
+        'SUBSCRIPTION_RENEWED',
+        'SUBSCRIPTION_UPGRADED',
+        'SUBSCRIPTION_FROZEN',
+        'SUBSCRIPTION_UNFROZEN',
+        'SUBSCRIPTION_CANCELLED',
+        'PAYMENT_RECORDED',
+        'COACH_PROFILE_UPDATED',
+        'CLASS_CREATED',
+        'CLASS_UPDATED',
+        'CLASS_ARCHIVED',
+        'BOOKING_CREATED',
+        'BOOKING_CANCELLED',
+        'INCOME_RECORDED',
+        'EXPENSE_RECORDED',
+        'INSTALLMENT_SAVED',
+        'CASH_CLOSING_CREATED',
+        'ATTENDANCE_CHECKED_IN',
+        'ATTENDANCE_CHECKED_OUT',
+        'ATTENDANCE_CORRECTED',
+        'ATTENDANCE_VOIDED',
+        'CLASS_DELIVERED_LOGGED',
+        'RECEPTION_QR_ROTATED',
+        'GYM_CROWD_UPDATED'
+      ];
+    }
+
+    function isCoachAllowedAuditAction(action) {
+      return action in [
+        'PASSWORD_CHANGED',
+        'MEASUREMENT_RECORDED',
+        'COACH_NOTE_UPDATED',
+        'WORKOUT_PLAN_SAVED',
+        'EXERCISE_CREATED',
+        'EXERCISE_UPDATED',
+        'EXERCISE_ARCHIVED',
+        'CLASS_DELIVERED_LOGGED'
       ];
     }
 
@@ -84,20 +238,17 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return (
-          hasActiveRole('admin')
-          && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
-        )
-        || (
-          isSignedIn()
-          && request.auth.token.email == 'eslammoataz101@gmail.com'
-          && request.auth.token.email_verified == true
-        );
+      return hasActiveRole('admin')
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
     }
 
     function isStaff() {
       return hasActiveRole('staff');
+    }
+
+    function isAdminOrStaff() {
+      return isAdmin() || isStaff();
     }
 
     function isCoach() {
@@ -118,7 +269,7 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Validation Blueprints (Verbatim synchronized with firebase-blueprint.json)
+    // Validation Blueprints (Synchronized with firebase-blueprint.json)
     // =========================================================================
 
     function isValidSystemSetup(data) {
@@ -137,7 +288,13 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'gymName', 'gymNameEn', 'phone', 'address', 'timezone',
-          'currency', 'workingHours', 'updatedAt', 'updatedBy'
+          'currency', 'workingHours', 'bookingCancelHoursBefore',
+          'expiredCheckInMode', 'autoCloseVisitsTime',
+          'gymCapacity', 'crowdLowMaxPct', 'crowdMediumMaxPct',
+          'qrRefreshSeconds',
+          'geofenceEnabled', 'gymLatitude', 'gymLongitude', 'geofenceRadiusMeters',
+          'whatsappTemplateExpiring', 'whatsappTemplateDebt', 'whatsappTemplateAbsent',
+          'updatedAt', 'updatedBy'
         ])
         && isValidString(data.gymName, 2, 100)
         && isValidString(data.gymNameEn, 2, 100)
@@ -147,6 +304,20 @@ service cloud.firestore {
         && data.timezone == 'Africa/Cairo'
         && data.currency == 'EGP'
         && isValidString(data.workingHours, 0, 120)
+        && (!('bookingCancelHoursBefore' in data) || (data.bookingCancelHoursBefore is int && data.bookingCancelHoursBefore >= 0 && data.bookingCancelHoursBefore <= 72))
+        && (!('expiredCheckInMode' in data) || data.expiredCheckInMode in ['block', 'allow_with_warning'])
+        && (!('autoCloseVisitsTime' in data) || isValidTimeStr(data.autoCloseVisitsTime))
+        && (!('gymCapacity' in data) || (data.gymCapacity is int && data.gymCapacity >= 10 && data.gymCapacity <= 1000))
+        && (!('crowdLowMaxPct' in data) || (data.crowdLowMaxPct is int && data.crowdLowMaxPct >= 10 && data.crowdLowMaxPct <= 80))
+        && (!('crowdMediumMaxPct' in data) || (data.crowdMediumMaxPct is int && data.crowdMediumMaxPct >= 20 && data.crowdMediumMaxPct <= 95 && (!('crowdLowMaxPct' in data) || data.crowdMediumMaxPct > data.crowdLowMaxPct)))
+        && (!('qrRefreshSeconds' in data) || (data.qrRefreshSeconds is int && data.qrRefreshSeconds >= 30 && data.qrRefreshSeconds <= 180))
+        && (!('geofenceEnabled' in data) || data.geofenceEnabled is bool)
+        && (!('gymLatitude' in data) || (data.gymLatitude is number && data.gymLatitude >= -90 && data.gymLatitude <= 90))
+        && (!('gymLongitude' in data) || (data.gymLongitude is number && data.gymLongitude >= -180 && data.gymLongitude <= 180))
+        && (!('geofenceRadiusMeters' in data) || (data.geofenceRadiusMeters is int && data.geofenceRadiusMeters >= 25 && data.geofenceRadiusMeters <= 2000))
+        && (!('whatsappTemplateExpiring' in data) || isValidString(data.whatsappTemplateExpiring, 0, 500))
+        && (!('whatsappTemplateDebt' in data) || isValidString(data.whatsappTemplateDebt, 0, 500))
+        && (!('whatsappTemplateAbsent' in data) || isValidString(data.whatsappTemplateAbsent, 0, 500))
         && data.updatedAt == request.time
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid;
@@ -170,7 +341,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt', 'createdBy'
         ])
         && data.keys().hasOnly([
-          'uid', 'username', 'phone', 'fullName', 'role', 'active',
+          'uid', 'username', 'phone', 'fullName', 'fullNameLower', 'role', 'active',
           'authEmail', 'recoveryEmail', 'photoUrl', 'assignedCoachId',
           'mustChangePassword', 'leaderboardOptIn', 'notes',
           'createdAt', 'updatedAt', 'createdBy'
@@ -179,12 +350,12 @@ service cloud.firestore {
         && data.uid == uid
         && isValidString(data.username, 3, 32)
         && data.username.matches('^[a-z0-9._-]{3,32}$')
-        && isValidString(data.phone, 11, 11)
-        && data.phone.matches('^01[0125][0-9]{8}$')
+        && isValidEgyptianPhone(data.phone)
         && isValidString(data.fullName, 2, 100)
+        && (!('fullNameLower' in data) || isValidString(data.fullNameLower, 0, 120))
         && isValidRole(data.role)
         && data.active is bool
-        && isValidEmail(data.authEmail)
+        && isValidOpaqueAuthEmail(data.authEmail)
         && (data.recoveryEmail == '' || isValidEmail(data.recoveryEmail))
         && isValidPhotoUrl(data.photoUrl)
         && (data.assignedCoachId == '' || isValidId(data.assignedCoachId))
@@ -199,7 +370,7 @@ service cloud.firestore {
     function isValidLoginIndex(data) {
       return data.keys().hasAll(['authEmail', 'lookupType', 'updatedAt'])
         && data.keys().hasOnly(['authEmail', 'lookupType', 'updatedAt'])
-        && isValidEmail(data.authEmail)
+        && isValidOpaqueAuthEmail(data.authEmail)
         && data.lookupType in ['username', 'phone']
         && data.updatedAt == request.time;
     }
@@ -242,11 +413,1212 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidOperationsSummary(data) {
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly([
+          'totalSports', 'activeSports', 'totalPlans', 'activePlans',
+          'totalMembers', 'activeMembers', 'expiringMembers', 'expiredMembers',
+          'frozenMembers', 'activeSubscriptions', 'totalCoaches', 'activeClasses',
+          'updatedAt'
+        ])
+        && (!('totalSports' in data) || (data.totalSports is number && data.totalSports >= 0))
+        && (!('activeSports' in data) || (data.activeSports is number && data.activeSports >= 0))
+        && (!('totalPlans' in data) || (data.totalPlans is number && data.totalPlans >= 0))
+        && (!('activePlans' in data) || (data.activePlans is number && data.activePlans >= 0))
+        && (!('totalMembers' in data) || (data.totalMembers is number && data.totalMembers >= 0))
+        && (!('activeMembers' in data) || (data.activeMembers is number && data.activeMembers >= 0))
+        && (!('expiringMembers' in data) || (data.expiringMembers is number && data.expiringMembers >= 0))
+        && (!('expiredMembers' in data) || (data.expiredMembers is number && data.expiredMembers >= 0))
+        && (!('frozenMembers' in data) || (data.frozenMembers is number && data.frozenMembers >= 0))
+        && (!('activeSubscriptions' in data) || (data.activeSubscriptions is number && data.activeSubscriptions >= 0))
+        && (!('totalCoaches' in data) || (data.totalCoaches is number && data.totalCoaches >= 0))
+        && (!('activeClasses' in data) || (data.activeClasses is number && data.activeClasses >= 0))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidFinanceSummary(data) {
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly([
+          'totalRevenueEgp', 'totalOtherIncomeEgp', 'totalExpensesEgp', 'totalCoachPayoutsEgp',
+          'totalVoidedEgp', 'totalDebtEgp', 'totalCoachPayrollEgp', 'updatedAt'
+        ])
+        && (!('totalRevenueEgp' in data) || data.totalRevenueEgp is number)
+        && (!('totalOtherIncomeEgp' in data) || data.totalOtherIncomeEgp is number)
+        && (!('totalExpensesEgp' in data) || data.totalExpensesEgp is number)
+        && (!('totalCoachPayoutsEgp' in data) || data.totalCoachPayoutsEgp is number)
+        && (!('totalVoidedEgp' in data) || (data.totalVoidedEgp is number && data.totalVoidedEgp >= 0))
+        && (!('totalDebtEgp' in data) || data.totalDebtEgp is number)
+        && (!('totalCoachPayrollEgp' in data) || (data.totalCoachPayrollEgp is number && data.totalCoachPayrollEgp >= 0))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSport(data, sportId) {
+      return data.keys().hasAll([
+          'id', 'name', 'nameLower', 'icon', 'color', 'description',
+          'maxCapacity', 'defaultCoachIds', 'defaultCoachNames', 'active',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'nameLower', 'icon', 'color', 'description',
+          'maxCapacity', 'defaultCoachIds', 'defaultCoachNames', 'active',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id)
+        && data.id == sportId
+        && isValidString(data.name, 2, 80)
+        && isValidString(data.nameLower, 2, 100)
+        && data.icon in [
+          'dumbbell', 'swords', 'flame', 'waves', 'music', 'heart',
+          'bike', 'trophy', 'target', 'zap', 'footprints', 'shield'
+        ]
+        && isValidHexColor(data.color)
+        && isValidString(data.description, 0, 400)
+        && data.maxCapacity is number && data.maxCapacity >= 1 && data.maxCapacity <= 500
+        && isValidStringList(data.defaultCoachIds, 0, 20)
+        && isValidStringList(data.defaultCoachNames, 0, 20)
+        && data.defaultCoachIds.size() == data.defaultCoachNames.size()
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidPlan(data, planId) {
+      return data.keys().hasAll([
+          'id', 'name', 'nameLower', 'sportIds', 'sportNames', 'type',
+          'durationDays', 'sessionCount', 'priceEgp', 'allowedFreezeDays',
+          'description', 'active', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'nameLower', 'sportIds', 'sportNames', 'type',
+          'durationDays', 'sessionCount', 'priceEgp', 'allowedFreezeDays',
+          'description', 'active', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id)
+        && data.id == planId
+        && isValidString(data.name, 2, 100)
+        && isValidString(data.nameLower, 2, 120)
+        && isValidStringList(data.sportIds, 1, 20)
+        && isValidStringList(data.sportNames, 1, 20)
+        && data.sportIds.size() == data.sportNames.size()
+        && data.type in ['duration', 'sessions']
+        && data.durationDays is number && data.durationDays >= 0 && data.durationDays <= 1095
+        && data.sessionCount is number && data.sessionCount >= 0 && data.sessionCount <= 500
+        && ((data.type == 'duration' && data.durationDays >= 1) || (data.type == 'sessions' && data.sessionCount >= 1))
+        && data.priceEgp is number && data.priceEgp >= 0 && data.priceEgp <= 500000
+        && data.allowedFreezeDays is number && data.allowedFreezeDays >= 0 && data.allowedFreezeDays <= 180
+        && isValidString(data.description, 0, 400)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidMember(data, memberId) {
+      return data.keys().hasAll([
+          'id', 'userUid', 'fullName', 'fullNameLower', 'phone', 'username', 'photoUrl',
+          'birthDate', 'gender', 'goal', 'emergencyContactName', 'emergencyContactPhone',
+          'healthNotes', 'coachNotes', 'startDate', 'assignedCoachId', 'assignedCoachName',
+          'sportIds', 'activeSubscriptionId', 'subscriptionStatus', 'subscriptionEndDate',
+          'remainingSessions', 'totalDebtEgp', 'attendanceCount', 'lastAttendanceAt',
+          'latestWeightKg', 'latestHeightCm', 'latestBodyFatPct', 'active',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userUid', 'fullName', 'fullNameLower', 'phone', 'username', 'photoUrl',
+          'birthDate', 'gender', 'goal', 'goalWeightKg', 'emergencyContactName', 'emergencyContactPhone',
+          'healthNotes', 'coachNotes', 'startDate', 'assignedCoachId', 'assignedCoachName',
+          'sportIds', 'activeSubscriptionId', 'subscriptionStatus', 'subscriptionEndDate',
+          'remainingSessions', 'totalDebtEgp', 'attendanceCount', 'lastAttendanceAt',
+          'latestWeightKg', 'latestHeightCm', 'latestBodyFatPct', 'active',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id)
+        && data.id == memberId
+        && isValidId(data.userUid)
+        && data.userUid == memberId
+        && isValidString(data.fullName, 2, 100)
+        && isValidString(data.fullNameLower, 2, 120)
+        && isValidEgyptianPhone(data.phone)
+        && isValidString(data.username, 3, 32)
+        && data.username.matches('^[a-z0-9._-]{3,32}$')
+        && isValidPhotoUrl(data.photoUrl)
+        && isValidOptionalDateStr(data.birthDate)
+        && data.gender in ['male', 'female', 'unspecified']
+        && isValidString(data.goal, 0, 150)
+        && (!('goalWeightKg' in data) || (data.goalWeightKg is number && data.goalWeightKg >= 0 && data.goalWeightKg <= 400))
+        && isValidString(data.emergencyContactName, 0, 100)
+        && (data.emergencyContactPhone == '' || isValidEgyptianPhone(data.emergencyContactPhone))
+        && isValidString(data.healthNotes, 0, 600)
+        && isValidString(data.coachNotes, 0, 1000)
+        && isValidDateStr(data.startDate)
+        && (data.assignedCoachId == '' || isValidId(data.assignedCoachId))
+        && isValidString(data.assignedCoachName, 0, 100)
+        && isValidStringList(data.sportIds, 0, 20)
+        && (data.activeSubscriptionId == '' || isValidId(data.activeSubscriptionId))
+        && data.subscriptionStatus in ['none', 'active', 'expiring', 'expired', 'frozen', 'cancelled']
+        && isValidOptionalDateStr(data.subscriptionEndDate)
+        && data.remainingSessions is number && data.remainingSessions >= 0 && data.remainingSessions <= 999
+        && data.totalDebtEgp is number && data.totalDebtEgp >= 0 && data.totalDebtEgp <= 1000000
+        && data.attendanceCount is number && data.attendanceCount >= 0 && data.attendanceCount <= 100000
+        && isValidString(data.lastAttendanceAt, 0, 32)
+        && data.latestWeightKg is number && data.latestWeightKg >= 0 && data.latestWeightKg <= 400
+        && data.latestHeightCm is number && data.latestHeightCm >= 0 && data.latestHeightCm <= 260
+        && data.latestBodyFatPct is number && data.latestBodyFatPct >= 0 && data.latestBodyFatPct <= 80
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidMeasurement(data, memberId, measurementId) {
+      return data.keys().hasAll([
+          'id', 'memberId', 'recordedDate', 'weightKg', 'heightCm',
+          'bodyFatPct', 'notes', 'recordedBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'memberId', 'recordedDate', 'weightKg', 'heightCm',
+          'bodyFatPct', 'waistCm', 'chestCm', 'armCm', 'notes',
+          'recordedBy', 'recordedByRole', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == measurementId
+        && isValidId(data.memberId)
+        && data.memberId == memberId
+        && isValidDateStr(data.recordedDate)
+        && data.weightKg is number && data.weightKg >= 20 && data.weightKg <= 400
+        && data.heightCm is number && data.heightCm >= 0 && data.heightCm <= 260
+        && data.bodyFatPct is number && data.bodyFatPct >= 0 && data.bodyFatPct <= 80
+        && (!('waistCm' in data) || (data.waistCm is number && data.waistCm >= 0 && data.waistCm <= 300))
+        && (!('chestCm' in data) || (data.chestCm is number && data.chestCm >= 0 && data.chestCm <= 300))
+        && (!('armCm' in data) || (data.armCm is number && data.armCm >= 0 && data.armCm <= 300))
+        && isValidString(data.notes, 0, 300)
+        && isValidId(data.recordedBy)
+        && data.recordedBy == request.auth.uid
+        && (!('recordedByRole' in data) || data.recordedByRole in ['admin', 'staff', 'coach', 'trainee'])
+        && data.createdAt == request.time;
+    }
+
+    function isValidSubscription(data, subscriptionId) {
+      return data.keys().hasAll([
+          'id', 'memberId', 'memberName', 'assignedCoachId', 'planId', 'planName',
+          'sportIds', 'sportNames', 'type', 'startDate', 'endDate', 'originalEndDate',
+          'totalSessions', 'usedSessions', 'basePriceEgp', 'discountType', 'discountValue',
+          'discountAmountEgp', 'finalPriceEgp', 'paidAmountEgp', 'remainingAmountEgp',
+          'allowedFreezeDays', 'usedFreezeDays', 'frozenAt', 'status', 'cancelReason',
+          'notes', 'upgradedFromId', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'memberId', 'memberName', 'assignedCoachId', 'planId', 'planName',
+          'sportIds', 'sportNames', 'type', 'startDate', 'endDate', 'originalEndDate',
+          'totalSessions', 'usedSessions', 'basePriceEgp', 'discountType', 'discountValue',
+          'discountAmountEgp', 'finalPriceEgp', 'paidAmountEgp', 'remainingAmountEgp',
+          'allowedFreezeDays', 'usedFreezeDays', 'frozenAt', 'status', 'cancelReason',
+          'notes', 'upgradedFromId', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id)
+        && data.id == subscriptionId
+        && isValidId(data.memberId)
+        && isValidString(data.memberName, 2, 100)
+        && (data.assignedCoachId == '' || isValidId(data.assignedCoachId))
+        && isValidId(data.planId)
+        && isValidString(data.planName, 2, 100)
+        && isValidStringList(data.sportIds, 1, 20)
+        && isValidStringList(data.sportNames, 1, 20)
+        && data.type in ['duration', 'sessions']
+        && isValidDateStr(data.startDate)
+        && isValidDateStr(data.endDate)
+        && isValidDateStr(data.originalEndDate)
+        && data.totalSessions is number && data.totalSessions >= 0 && data.totalSessions <= 500
+        && data.usedSessions is number && data.usedSessions >= 0 && data.usedSessions <= 500
+        && data.basePriceEgp is number && data.basePriceEgp >= 0 && data.basePriceEgp <= 500000
+        && data.discountType in ['none', 'amount', 'percent']
+        && data.discountValue is number && data.discountValue >= 0 && data.discountValue <= 500000
+        && data.discountAmountEgp is number && data.discountAmountEgp >= 0 && data.discountAmountEgp <= data.basePriceEgp
+        && data.finalPriceEgp is number && data.finalPriceEgp >= 0 && data.finalPriceEgp <= data.basePriceEgp
+        && data.paidAmountEgp is number && data.paidAmountEgp >= 0 && data.paidAmountEgp <= data.finalPriceEgp
+        && data.remainingAmountEgp is number && data.remainingAmountEgp >= 0 && data.remainingAmountEgp <= data.finalPriceEgp
+        && data.allowedFreezeDays is number && data.allowedFreezeDays >= 0 && data.allowedFreezeDays <= 180
+        && data.usedFreezeDays is number && data.usedFreezeDays >= 0 && data.usedFreezeDays <= 365
+        && isValidOptionalDateStr(data.frozenAt)
+        && data.status in ['active', 'expiring', 'expired', 'frozen', 'cancelled']
+        && isValidString(data.cancelReason, 0, 300)
+        && isValidString(data.notes, 0, 500)
+        && (data.upgradedFromId == '' || isValidId(data.upgradedFromId))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidReceiptNumber(val) {
+      return isValidString(val, 3, 40)
+        && val.matches('^([A-Z0-9]{2,12}-[0-9]{4}-[0-9]{5,6}|[A-Z0-9]{2,12}-[0-9]{4}-OFF-[A-Z0-9]{4}-[0-9]{3,5}|RCP-[0-9]{8}-[A-Z0-9]{4}|REV-[A-Z0-9\\-]{4,36})$');
+    }
+
+    function isValidPayment(data, paymentId) {
+      return data.keys().hasAll([
+          'id', 'subscriptionId', 'memberId', 'memberName', 'amountEgp', 'method',
+          'paymentDate', 'receiptNumber', 'notes', 'status', 'voidReason',
+          'voidedAt', 'voidedBy', 'createdAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'subscriptionId', 'memberId', 'memberName', 'amountEgp', 'method',
+          'paymentDate', 'receiptNumber', 'notes', 'status', 'voidReason',
+          'voidedAt', 'voidedBy', 'createdAt', 'createdBy',
+          'kind', 'categoryId', 'categoryName', 'referenceNumber',
+          'reversedPaymentId', 'reversalPaymentId', 'recordedByName', 'lockedByClosingId'
+        ])
+        && isValidId(data.id)
+        && data.id == paymentId
+        && (data.subscriptionId == '' || isValidId(data.subscriptionId))
+        && (data.memberId == '' || isValidId(data.memberId))
+        && isValidString(data.memberName, 1, 100)
+        && data.amountEgp is int
+        && (
+          (('kind' in data) && data.kind == 'reversal' && data.amountEgp < 0 && data.amountEgp >= -500000)
+          || ((!('kind' in data) || data.kind != 'reversal') && data.amountEgp > 0 && data.amountEgp <= 500000)
+        )
+        && data.method in ['cash', 'vodafone_cash', 'instapay', 'card']
+        && isValidDateStr(data.paymentDate)
+        && isValidReceiptNumber(data.receiptNumber)
+        && isValidString(data.notes, 0, 400)
+        && data.status in ['completed', 'voided']
+        && isValidString(data.voidReason, 0, 300)
+        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && (data.voidedBy == '' || isValidId(data.voidedBy))
+        && (!('kind' in data) || data.kind in ['subscription', 'other', 'reversal'])
+        && (!('categoryId' in data) || isValidString(data.categoryId, 0, 128))
+        && (!('categoryName' in data) || isValidString(data.categoryName, 0, 80))
+        && (
+          !('referenceNumber' in data)
+          || (
+            isValidString(data.referenceNumber, 0, 80)
+            && (data.method == 'cash' || (('kind' in data) && data.kind == 'reversal') || data.referenceNumber.size() >= 2)
+          )
+        )
+        && (!('reversedPaymentId' in data) || data.reversedPaymentId == '' || isValidId(data.reversedPaymentId))
+        && (!('reversalPaymentId' in data) || data.reversalPaymentId == '' || isValidId(data.reversalPaymentId))
+        && (!('recordedByName' in data) || isValidString(data.recordedByName, 1, 100))
+        && (!('lockedByClosingId' in data) || data.lockedByClosingId == '' || isValidId(data.lockedByClosingId))
+        && data.createdAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidCoachProfile(data, coachId) {
+      return data.keys().hasAll([
+          'id', 'userUid', 'fullName', 'fullNameLower', 'phone', 'photoUrl',
+          'sportIds', 'sportNames', 'workingDays', 'workingHours',
+          'assignedTraineesCount', 'bio', 'active', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'userUid', 'fullName', 'fullNameLower', 'phone', 'photoUrl',
+          'sportIds', 'sportNames', 'workingDays', 'workingHours',
+          'assignedTraineesCount', 'bio', 'active', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id)
+        && data.id == coachId
+        && isValidId(data.userUid)
+        && data.userUid == coachId
+        && isValidString(data.fullName, 2, 100)
+        && isValidString(data.fullNameLower, 2, 120)
+        && isValidEgyptianPhone(data.phone)
+        && isValidPhotoUrl(data.photoUrl)
+        && isValidStringList(data.sportIds, 0, 20)
+        && isValidStringList(data.sportNames, 0, 20)
+        && data.sportIds.size() == data.sportNames.size()
+        && isValidNumberList(data.workingDays, 0, 7)
+        && isValidString(data.workingHours, 0, 120)
+        && data.assignedTraineesCount is number && data.assignedTraineesCount >= 0 && data.assignedTraineesCount <= 5000
+        && isValidString(data.bio, 0, 400)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidCoachCompensation(data, coachId) {
+      return data.keys().hasAll(['coachId', 'salaryType', 'amountEgp', 'notes', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly([
+          'coachId', 'salaryType', 'amountEgp', 'baseSalaryEgp', 'commissionBasis',
+          'employeeRole', 'employeeName', 'notes', 'updatedAt', 'updatedBy'
+        ])
+        && isValidId(data.coachId)
+        && data.coachId == coachId
+        && data.salaryType in ['fixed', 'commission_per_member', 'commission_per_session', 'mixed']
+        && data.amountEgp is int && data.amountEgp >= 0 && data.amountEgp <= 500000
+        && (!('baseSalaryEgp' in data) || (data.baseSalaryEgp is int && data.baseSalaryEgp >= 0 && data.baseSalaryEgp <= 500000))
+        && (!('commissionBasis' in data) || data.commissionBasis in ['member', 'session'])
+        && (!('employeeRole' in data) || data.employeeRole in ['coach', 'staff'])
+        && (!('employeeName' in data) || isValidString(data.employeeName, 2, 100))
+        && isValidString(data.notes, 0, 300)
+        && data.updatedAt == request.time
+        && isValidId(data.updatedBy)
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidGymClass(data, classId) {
+      return data.keys().hasAll([
+          'id', 'title', 'sportId', 'sportName', 'sportColor', 'coachId', 'coachName',
+          'room', 'dayOfWeek', 'startTime', 'endTime', 'startMinutes', 'endMinutes',
+          'capacity', 'bookedCount', 'waitlistCount', 'recurringWeekly', 'active',
+          'notes', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'sportId', 'sportName', 'sportColor', 'coachId', 'coachName',
+          'room', 'dayOfWeek', 'startTime', 'endTime', 'startMinutes', 'endMinutes',
+          'capacity', 'bookedCount', 'waitlistCount', 'recurringWeekly', 'active',
+          'notes', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id)
+        && data.id == classId
+        && isValidString(data.title, 2, 100)
+        && isValidId(data.sportId)
+        && isValidString(data.sportName, 2, 80)
+        && isValidHexColor(data.sportColor)
+        && isValidId(data.coachId)
+        && isValidString(data.coachName, 2, 100)
+        && isValidString(data.room, 1, 80)
+        && data.dayOfWeek is number && data.dayOfWeek >= 0 && data.dayOfWeek <= 6
+        && isValidTimeStr(data.startTime)
+        && isValidTimeStr(data.endTime)
+        && data.startMinutes is number && data.startMinutes >= 0 && data.startMinutes < 1440
+        && data.endMinutes is number && data.endMinutes > data.startMinutes && data.endMinutes <= 1440
+        && data.capacity is number && data.capacity >= 1 && data.capacity <= 200
+        && data.bookedCount is number && data.bookedCount >= 0 && data.bookedCount <= 200
+        && data.waitlistCount is number && data.waitlistCount >= 0 && data.waitlistCount <= 200
+        && data.recurringWeekly is bool
+        && data.active is bool
+        && isValidString(data.notes, 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidBooking(data, bookingId) {
+      return data.keys().hasAll([
+          'id', 'classId', 'classTitle', 'sportId', 'coachId', 'sessionDate',
+          'memberId', 'memberName', 'status', 'waitlistPosition', 'cancelReason',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'classId', 'classTitle', 'sportId', 'coachId', 'sessionDate',
+          'memberId', 'memberName', 'status', 'waitlistPosition', 'cancelReason',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id)
+        && data.id == bookingId
+        && isValidId(data.classId)
+        && isValidString(data.classTitle, 2, 100)
+        && isValidId(data.sportId)
+        && isValidId(data.coachId)
+        && isValidDateStr(data.sessionDate)
+        && isValidId(data.memberId)
+        && isValidString(data.memberName, 2, 100)
+        && data.status in ['booked', 'waitlisted', 'cancelled', 'attended', 'no_show']
+        && data.waitlistPosition is number && data.waitlistPosition >= 0 && data.waitlistPosition <= 200
+        && isValidString(data.cancelReason, 0, 200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidOperationalRollup(data, periodKey) {
+      return data.keys().hasAll(['periodKey', 'updatedAt'])
+        && data.keys().hasOnly([
+          'periodKey', 'newMembers', 'newSubscriptions', 'renewals',
+          'cancellations', 'freezes', 'classBookings', 'paymentsCount', 'checkIns', 'updatedAt'
+        ])
+        && isValidString(data.periodKey, 7, 10)
+        && data.periodKey == periodKey
+        && (!('newMembers' in data) || (data.newMembers is number && data.newMembers >= 0))
+        && (!('newSubscriptions' in data) || (data.newSubscriptions is number && data.newSubscriptions >= 0))
+        && (!('renewals' in data) || (data.renewals is number && data.renewals >= 0))
+        && (!('cancellations' in data) || (data.cancellations is number && data.cancellations >= 0))
+        && (!('freezes' in data) || (data.freezes is number && data.freezes >= 0))
+        && (!('classBookings' in data) || (data.classBookings is number && data.classBookings >= 0))
+        && (!('paymentsCount' in data) || (data.paymentsCount is number && data.paymentsCount >= 0))
+        && (!('checkIns' in data) || (data.checkIns is number && data.checkIns >= 0))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidFinancialRollup(data, periodKey) {
+      return data.keys().hasAll(['periodKey', 'updatedAt'])
+        && data.keys().hasOnly([
+          'periodKey', 'revenueEgp', 'otherIncomeEgp', 'expensesEgp', 'expensesCashEgp',
+          'coachPayoutsEgp', 'coachPayoutsCashEgp', 'cashEgp', 'vodafoneCashEgp', 'instapayEgp',
+          'cardEgp', 'voidedEgp', 'discountsEgp', 'debtsAddedEgp', 'debtsCollectedEgp', 'updatedAt'
+        ])
+        && isValidString(data.periodKey, 7, 10)
+        && data.periodKey == periodKey
+        && (!('revenueEgp' in data) || data.revenueEgp is number)
+        && (!('otherIncomeEgp' in data) || data.otherIncomeEgp is number)
+        && (!('expensesEgp' in data) || data.expensesEgp is number)
+        && (!('expensesCashEgp' in data) || data.expensesCashEgp is number)
+        && (!('coachPayoutsEgp' in data) || data.coachPayoutsEgp is number)
+        && (!('coachPayoutsCashEgp' in data) || data.coachPayoutsCashEgp is number)
+        && (!('cashEgp' in data) || data.cashEgp is number)
+        && (!('vodafoneCashEgp' in data) || data.vodafoneCashEgp is number)
+        && (!('instapayEgp' in data) || data.instapayEgp is number)
+        && (!('cardEgp' in data) || data.cardEgp is number)
+        && (!('voidedEgp' in data) || (data.voidedEgp is number && data.voidedEgp >= 0))
+        && (!('discountsEgp' in data) || (data.discountsEgp is number && data.discountsEgp >= 0))
+        && (!('debtsAddedEgp' in data) || data.debtsAddedEgp is number)
+        && (!('debtsCollectedEgp' in data) || data.debtsCollectedEgp is number)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMonthKey(val) {
+      return val is string && val.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+
+    function isValidOtherIncome(data, incomeId) {
+      return data.keys().hasAll([
+          'id', 'title', 'titleLower', 'category', 'customerName', 'amountEgp',
+          'method', 'incomeDate', 'receiptNumber', 'notes', 'status',
+          'voidReason', 'voidedAt', 'voidedBy', 'createdAt', 'createdBy', 'createdByName'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'titleLower', 'category', 'customerName', 'amountEgp',
+          'method', 'incomeDate', 'receiptNumber', 'notes', 'status',
+          'voidReason', 'voidedAt', 'voidedBy', 'createdAt', 'createdBy', 'createdByName'
+        ])
+        && isValidId(data.id)
+        && data.id == incomeId
+        && isValidString(data.title, 2, 120)
+        && isValidString(data.titleLower, 2, 140)
+        && data.category in ['day_pass', 'pt_session', 'supplements', 'locker', 'merchandise', 'other']
+        && isValidString(data.customerName, 0, 100)
+        && data.amountEgp is number && data.amountEgp > 0 && data.amountEgp <= 500000
+        && data.method in ['cash', 'vodafone_cash', 'instapay', 'card']
+        && isValidDateStr(data.incomeDate)
+        && isValidString(data.receiptNumber, 3, 40)
+        && isValidString(data.notes, 0, 400)
+        && data.status in ['completed', 'voided']
+        && isValidString(data.voidReason, 0, 300)
+        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && isValidString(data.voidedBy, 0, 128)
+        && data.createdAt is timestamp
+        && isValidId(data.createdBy)
+        && isValidString(data.createdByName, 1, 100);
+    }
+
+    function getStaffExpenseLimit() {
+      return exists(/databases/$(database)/documents/system/financeSettings)
+        ? get(/databases/$(database)/documents/system/financeSettings).data.staffExpenseLimitEgp
+        : 500;
+    }
+
+    function isValidExpense(data, expenseId) {
+      return data.keys().hasAll([
+          'id', 'title', 'titleLower', 'category', 'vendorName', 'invoiceRef', 'amountEgp',
+          'method', 'expenseDate', 'notes', 'status',
+          'voidReason', 'voidedAt', 'voidedBy', 'createdAt', 'createdBy', 'createdByName'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'titleLower', 'category', 'vendorName', 'invoiceRef', 'amountEgp',
+          'method', 'expenseDate', 'notes', 'status',
+          'voidReason', 'voidedAt', 'voidedBy', 'createdAt', 'createdBy', 'createdByName',
+          'categoryId', 'categoryName', 'receiptPhotoUrl', 'approvedAt', 'approvedBy',
+          'isRecurringGenerated', 'recurringMonthKey', 'lockedByClosingId'
+        ])
+        && isValidId(data.id)
+        && data.id == expenseId
+        && isValidString(data.title, 2, 120)
+        && isValidString(data.titleLower, 2, 140)
+        && isValidString(data.category, 2, 40)
+        && isValidString(data.vendorName, 0, 100)
+        && isValidString(data.invoiceRef, 0, 60)
+        && data.amountEgp is int && data.amountEgp > 0 && data.amountEgp <= 1000000
+        && data.method in ['cash', 'vodafone_cash', 'instapay', 'card']
+        && isValidDateStr(data.expenseDate)
+        && isValidString(data.notes, 0, 400)
+        && data.status in ['completed', 'pending', 'voided']
+        && isValidString(data.voidReason, 0, 300)
+        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && isValidString(data.voidedBy, 0, 128)
+        && (!('categoryId' in data) || isValidString(data.categoryId, 0, 128))
+        && (!('categoryName' in data) || isValidString(data.categoryName, 0, 80))
+        && (!('receiptPhotoUrl' in data) || isValidPhotoUrl(data.receiptPhotoUrl))
+        && (!('approvedAt' in data) || data.approvedAt == null || data.approvedAt is timestamp)
+        && (!('approvedBy' in data) || data.approvedBy == '' || isValidId(data.approvedBy))
+        && (!('isRecurringGenerated' in data) || data.isRecurringGenerated is bool)
+        && (!('recurringMonthKey' in data) || data.recurringMonthKey == '' || isValidMonthKey(data.recurringMonthKey))
+        && (!('lockedByClosingId' in data) || data.lockedByClosingId == '' || isValidId(data.lockedByClosingId))
+        && data.createdAt is timestamp
+        && isValidId(data.createdBy)
+        && isValidString(data.createdByName, 1, 100);
+    }
+
+    function isValidCoachPayout(data, payoutId) {
+      return data.keys().hasAll([
+          'id', 'coachId', 'coachName', 'monthKey', 'salaryType',
+          'unitRateEgp', 'unitsCount', 'baseAmountEgp', 'bonusEgp', 'deductionEgp', 'netAmountEgp',
+          'method', 'payoutDate', 'receiptNumber', 'notes', 'status',
+          'voidReason', 'voidedAt', 'voidedBy', 'createdAt', 'createdBy', 'createdByName'
+        ])
+        && data.keys().hasOnly([
+          'id', 'coachId', 'coachName', 'monthKey', 'salaryType',
+          'unitRateEgp', 'unitsCount', 'baseAmountEgp', 'bonusEgp', 'deductionEgp', 'netAmountEgp',
+          'method', 'payoutDate', 'receiptNumber', 'notes', 'status',
+          'voidReason', 'voidedAt', 'voidedBy', 'createdAt', 'createdBy', 'createdByName'
+        ])
+        && isValidId(data.id)
+        && data.id == payoutId
+        && isValidId(data.coachId)
+        && isValidString(data.coachName, 2, 100)
+        && isValidMonthKey(data.monthKey)
+        && data.salaryType in ['fixed', 'commission_per_member', 'commission_per_session']
+        && data.unitRateEgp is number && data.unitRateEgp >= 0 && data.unitRateEgp <= 500000
+        && data.unitsCount is number && data.unitsCount >= 0 && data.unitsCount <= 5000
+        && data.baseAmountEgp is number && data.baseAmountEgp >= 0 && data.baseAmountEgp <= 1000000
+        && data.bonusEgp is number && data.bonusEgp >= 0 && data.bonusEgp <= 500000
+        && data.deductionEgp is number && data.deductionEgp >= 0 && data.deductionEgp <= 500000
+        && data.netAmountEgp is number && data.netAmountEgp > 0 && data.netAmountEgp <= 1000000
+        && data.method in ['cash', 'vodafone_cash', 'instapay', 'card']
+        && isValidDateStr(data.payoutDate)
+        && isValidString(data.receiptNumber, 3, 40)
+        && isValidString(data.notes, 0, 400)
+        && data.status in ['paid', 'voided']
+        && isValidString(data.voidReason, 0, 300)
+        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && isValidString(data.voidedBy, 0, 128)
+        && data.createdAt is timestamp
+        && isValidId(data.createdBy)
+        && isValidString(data.createdByName, 1, 100);
+    }
+
+    function isValidCashClosing(data, closingId) {
+      return data.keys().hasAll([
+          'id', 'closingDate', 'shiftLabel', 'paymentsCount', 'otherIncomeCount',
+          'expectedCashEgp', 'expectedVodafoneCashEgp', 'expectedInstapayEgp', 'expectedCardEgp',
+          'cashOutEgp', 'expectedDrawerCashEgp', 'actualDrawerCashEgp', 'varianceEgp',
+          'notes', 'status', 'voidReason', 'voidedAt', 'voidedBy', 'closedBy', 'closedByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'closingDate', 'shiftCode', 'shiftLabel', 'openingBalanceEgp', 'previousClosingId',
+          'paymentsCount', 'otherIncomeCount', 'lockedPaymentsCount', 'lockedExpensesCount',
+          'expectedCashEgp', 'expectedVodafoneCashEgp', 'expectedInstapayEgp', 'expectedCardEgp',
+          'cashOutEgp', 'expectedDrawerCashEgp', 'actualDrawerCashEgp', 'varianceEgp',
+          'notes', 'status', 'voidReason', 'voidedAt', 'voidedBy', 'closedBy', 'closedByName', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == closingId
+        && isValidDateStr(data.closingDate)
+        && (!('shiftCode' in data) || data.shiftCode in ['morning', 'evening', 'full_day'])
+        && isValidString(data.shiftLabel, 1, 40)
+        && (!('openingBalanceEgp' in data) || (data.openingBalanceEgp is int && data.openingBalanceEgp >= 0 && data.openingBalanceEgp <= 5000000))
+        && (!('previousClosingId' in data) || data.previousClosingId == '' || isValidId(data.previousClosingId))
+        && data.paymentsCount is int && data.paymentsCount >= 0 && data.paymentsCount <= 10000
+        && data.otherIncomeCount is int && data.otherIncomeCount >= 0 && data.otherIncomeCount <= 10000
+        && (!('lockedPaymentsCount' in data) || (data.lockedPaymentsCount is int && data.lockedPaymentsCount >= 0 && data.lockedPaymentsCount <= 10000))
+        && (!('lockedExpensesCount' in data) || (data.lockedExpensesCount is int && data.lockedExpensesCount >= 0 && data.lockedExpensesCount <= 10000))
+        && data.expectedCashEgp is int && data.expectedCashEgp >= 0 && data.expectedCashEgp <= 5000000
+        && data.expectedVodafoneCashEgp is int && data.expectedVodafoneCashEgp >= 0 && data.expectedVodafoneCashEgp <= 5000000
+        && data.expectedInstapayEgp is int && data.expectedInstapayEgp >= 0 && data.expectedInstapayEgp <= 5000000
+        && data.expectedCardEgp is int && data.expectedCardEgp >= 0 && data.expectedCardEgp <= 5000000
+        && data.cashOutEgp is int && data.cashOutEgp >= 0 && data.cashOutEgp <= 5000000
+        && data.expectedDrawerCashEgp is int && data.expectedDrawerCashEgp >= -5000000 && data.expectedDrawerCashEgp <= 5000000
+        && data.actualDrawerCashEgp is int && data.actualDrawerCashEgp >= 0 && data.actualDrawerCashEgp <= 5000000
+        && data.varianceEgp is int && data.varianceEgp >= -5000000 && data.varianceEgp <= 5000000
+        && data.expectedDrawerCashEgp == (('openingBalanceEgp' in data ? data.openingBalanceEgp : 0) + data.expectedCashEgp - data.cashOutEgp)
+        && data.varianceEgp == (data.actualDrawerCashEgp - data.expectedDrawerCashEgp)
+        && isValidString(data.notes, 0, 400)
+        && (data.varianceEgp == 0 || isValidString(data.notes, 3, 400))
+        && data.status in ['closed', 'voided']
+        && isValidString(data.voidReason, 0, 300)
+        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && isValidString(data.voidedBy, 0, 128)
+        && isValidId(data.closedBy)
+        && isValidString(data.closedByName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function hasActiveAttendanceCode() {
+      return exists(/databases/$(database)/documents/attendanceCodes/current)
+        && get(/databases/$(database)/documents/attendanceCodes/current).data.active == true
+        && request.time <= get(/databases/$(database)/documents/attendanceCodes/current).data.expiresAt;
+    }
+
+    function matchesActiveAttendanceCode(submittedCode) {
+      return hasActiveAttendanceCode()
+        && submittedCode is string
+        && submittedCode.size() >= 6
+        && (
+          submittedCode == get(/databases/$(database)/documents/attendanceCodes/current).data.code
+          || submittedCode == get(/databases/$(database)/documents/attendanceCodes/current).data.pinCode
+        );
+    }
+
+    function isValidAttendanceCode(data) {
+      return data.keys().hasAll([
+          'code', 'pinCode', 'active', 'refreshIntervalSeconds',
+          'rotatedAt', 'expiresAt', 'rotatedBy', 'rotatedByName'
+        ])
+        && data.keys().hasOnly([
+          'code', 'pinCode', 'active', 'refreshIntervalSeconds',
+          'rotatedAt', 'expiresAt', 'rotatedBy', 'rotatedByName'
+        ])
+        && isValidString(data.code, 12, 64)
+        && data.pinCode is string && data.pinCode.matches('^[0-9]{6}$')
+        && data.active is bool
+        && data.refreshIntervalSeconds is int
+        && data.refreshIntervalSeconds >= 30
+        && data.refreshIntervalSeconds <= 180
+        && data.rotatedAt == request.time
+        && data.expiresAt is timestamp && data.expiresAt > request.time
+        && isValidId(data.rotatedBy) && data.rotatedBy == request.auth.uid
+        && isValidString(data.rotatedByName, 1, 100);
+    }
+
+    function hasActiveReceptionQr() {
+      return (
+        exists(/databases/$(database)/documents/attendanceCodes/current)
+        && get(/databases/$(database)/documents/attendanceCodes/current).data.active == true
+        && request.time <= get(/databases/$(database)/documents/attendanceCodes/current).data.expiresAt
+      ) || (
+        exists(/databases/$(database)/documents/receptionQr/current)
+        && get(/databases/$(database)/documents/receptionQr/current).data.active == true
+        && request.time <= get(/databases/$(database)/documents/receptionQr/current).data.expiresAt
+      );
+    }
+
+    function matchesActiveReceptionQr(code) {
+      return matchesActiveAttendanceCode(code) || (
+        exists(/databases/$(database)/documents/receptionQr/current)
+        && get(/databases/$(database)/documents/receptionQr/current).data.active == true
+        && request.time <= get(/databases/$(database)/documents/receptionQr/current).data.expiresAt
+        && code is string
+        && code.size() >= 6
+        && (
+          code == get(/databases/$(database)/documents/receptionQr/current).data.token
+          || code == get(/databases/$(database)/documents/receptionQr/current).data.pinCode
+        )
+      );
+    }
+
+    function isValidReceptionQr(data) {
+      return data.keys().hasAll([
+          'token', 'pinCode', 'active', 'rotatedAt', 'expiresAt', 'rotatedBy', 'rotatedByName'
+        ])
+        && data.keys().hasOnly([
+          'token', 'pinCode', 'active', 'rotatedAt', 'expiresAt', 'rotatedBy', 'rotatedByName'
+        ])
+        && isValidString(data.token, 12, 64)
+        && data.pinCode is string && data.pinCode.matches('^[0-9]{6}$')
+        && data.active is bool
+        && data.rotatedAt == request.time
+        && data.expiresAt is timestamp && data.expiresAt > request.time
+        && isValidId(data.rotatedBy) && data.rotatedBy == request.auth.uid
+        && isValidString(data.rotatedByName, 1, 100);
+    }
+
+    function isValidAttendance(data, attendanceId) {
+      return data.keys().hasAll([
+          'id', 'memberId', 'memberName', 'memberPhone', 'assignedCoachId',
+          'subscriptionId', 'subscriptionPlanName', 'subscriptionStatusAtCheckIn',
+          'sessionDeducted', 'remainingSessionsAfter', 'checkInDate', 'checkInHour',
+          'method', 'qrToken', 'overrideExpired', 'overrideReason',
+          'status', 'voidReason', 'voidedAt', 'voidedBy', 'recordedBy', 'recordedByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'memberId', 'memberName', 'memberPhone', 'assignedCoachId',
+          'subscriptionId', 'subscriptionPlanName', 'subscriptionStatusAtCheckIn',
+          'sessionDeducted', 'remainingSessionsAfter', 'checkInDate', 'checkInHour',
+          'method', 'qrToken', 'overrideExpired', 'overrideReason',
+          'overrideApprovedBy', 'overrideApprovedByName',
+          'visitSeq', 'visitStatus', 'checkOutAt', 'checkOutDate',
+          'checkOutMethod', 'checkOutBy', 'checkOutByName',
+          'sportId', 'sportName', 'subjectRole',
+          'geofenceChecked', 'geofenceDistanceMeters', 'isOfflineQueued',
+          'status', 'voidReason', 'voidedAt', 'voidedBy', 'recordedBy', 'recordedByName', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == attendanceId
+        && isValidId(data.memberId)
+        && isValidString(data.memberName, 2, 100)
+        && isValidString(data.memberPhone, 0, 20)
+        && isValidString(data.assignedCoachId, 0, 128)
+        && isValidString(data.subscriptionId, 0, 128)
+        && isValidString(data.subscriptionPlanName, 0, 100)
+        && data.subscriptionStatusAtCheckIn in ['none', 'active', 'expiring', 'expired', 'frozen', 'cancelled']
+        && data.sessionDeducted is bool
+        && data.remainingSessionsAfter is int && data.remainingSessionsAfter >= 0 && data.remainingSessionsAfter <= 1000
+        && isValidDateStr(data.checkInDate)
+        && data.checkInHour is int && data.checkInHour >= 0 && data.checkInHour <= 23
+        && data.method in ['qr', 'personal_qr', 'manual']
+        && isValidString(data.qrToken, 0, 64)
+        && data.overrideExpired is bool
+        && isValidString(data.overrideReason, 0, 200)
+        && (!('overrideApprovedBy' in data) || isValidString(data.overrideApprovedBy, 0, 128))
+        && (!('overrideApprovedByName' in data) || isValidString(data.overrideApprovedByName, 0, 100))
+        && (!('visitSeq' in data) || (data.visitSeq is int && data.visitSeq >= 1 && data.visitSeq <= 100000))
+        && (!('visitStatus' in data) || data.visitStatus in ['open', 'closed', 'auto_closed'])
+        && (!('checkOutAt' in data) || data.checkOutAt == null || data.checkOutAt is timestamp)
+        && (!('checkOutDate' in data) || data.checkOutDate == '' || isValidDateStr(data.checkOutDate))
+        && (!('checkOutMethod' in data) || data.checkOutMethod in ['qr', 'manual', 'auto', ''])
+        && (!('checkOutBy' in data) || isValidString(data.checkOutBy, 0, 128))
+        && (!('checkOutByName' in data) || isValidString(data.checkOutByName, 0, 100))
+        && (!('sportId' in data) || isValidString(data.sportId, 0, 128))
+        && (!('sportName' in data) || isValidString(data.sportName, 0, 100))
+        && (!('subjectRole' in data) || data.subjectRole in ['trainee', 'coach', 'staff'])
+        && (!('geofenceChecked' in data) || data.geofenceChecked is bool)
+        && (!('geofenceDistanceMeters' in data) || (data.geofenceDistanceMeters is int && data.geofenceDistanceMeters >= -1 && data.geofenceDistanceMeters <= 100000))
+        && (!('isOfflineQueued' in data) || data.isOfflineQueued is bool)
+        && data.status in ['valid', 'voided']
+        && isValidString(data.voidReason, 0, 300)
+        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && isValidString(data.voidedBy, 0, 128)
+        && isValidId(data.recordedBy)
+        && isValidString(data.recordedByName, 1, 100)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOpenVisit(data, memberId) {
+      return data.keys().hasAll([
+          'memberId', 'subjectName', 'subjectRole', 'sportId', 'sportName',
+          'activeAttendanceId', 'visitSeq', 'status', 'checkInDate', 'checkInHour',
+          'checkedInAt', 'checkOutAt', 'lastQrCode', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'memberId', 'subjectName', 'subjectRole', 'sportId', 'sportName',
+          'activeAttendanceId', 'visitSeq', 'status', 'checkInDate', 'checkInHour',
+          'checkedInAt', 'checkOutAt', 'lastQrCode', 'updatedAt'
+        ])
+        && isValidId(data.memberId)
+        && data.memberId == memberId
+        && isValidString(data.subjectName, 2, 100)
+        && data.subjectRole in ['trainee', 'coach', 'staff']
+        && isValidString(data.sportId, 0, 128)
+        && isValidString(data.sportName, 0, 100)
+        && isValidId(data.activeAttendanceId)
+        && data.visitSeq is int && data.visitSeq >= 1 && data.visitSeq <= 100000
+        && data.status in ['open', 'closed', 'auto_closed']
+        && isValidDateStr(data.checkInDate)
+        && data.checkInHour is int && data.checkInHour >= 0 && data.checkInHour <= 23
+        && data.checkedInAt is timestamp
+        && (data.checkOutAt == null || data.checkOutAt is timestamp)
+        && isValidString(data.lastQrCode, 0, 64)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAttendanceSummaryRollup(data, periodKey) {
+      return data.keys().hasAll(['periodKey', 'updatedAt'])
+        && data.keys().hasOnly([
+          'periodKey', 'totalCheckIns', 'totalCheckOuts',
+          'qrCheckIns', 'personalQrCheckIns', 'manualCheckIns',
+          'autoClosedCount', 'voidedCount', 'hourCounts', 'sportCounts', 'updatedAt'
+        ])
+        && isValidString(data.periodKey, 7, 10)
+        && data.periodKey == periodKey
+        && (!('totalCheckIns' in data) || (data.totalCheckIns is int && data.totalCheckIns >= 0))
+        && (!('totalCheckOuts' in data) || (data.totalCheckOuts is int && data.totalCheckOuts >= 0))
+        && (!('qrCheckIns' in data) || (data.qrCheckIns is int && data.qrCheckIns >= 0))
+        && (!('personalQrCheckIns' in data) || (data.personalQrCheckIns is int && data.personalQrCheckIns >= 0))
+        && (!('manualCheckIns' in data) || (data.manualCheckIns is int && data.manualCheckIns >= 0))
+        && (!('autoClosedCount' in data) || (data.autoClosedCount is int && data.autoClosedCount >= 0))
+        && (!('voidedCount' in data) || (data.voidedCount is int && data.voidedCount >= 0))
+        && (!('hourCounts' in data) || data.hourCounts is map)
+        && (!('sportCounts' in data) || data.sportCounts is map)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAttendanceCorrection(data, correctionId) {
+      return data.keys().hasAll([
+          'id', 'attendanceId', 'memberId', 'memberName', 'checkInDate',
+          'correctionType', 'previousSummary', 'newSummary', 'reason',
+          'appliedVoid', 'closedOpenVisit', 'createdBy', 'createdByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'attendanceId', 'memberId', 'memberName', 'checkInDate',
+          'correctionType', 'previousSummary', 'newSummary', 'reason',
+          'appliedVoid', 'closedOpenVisit', 'createdBy', 'createdByName', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.id == correctionId
+        && isValidId(data.attendanceId)
+        && isValidId(data.memberId)
+        && isValidString(data.memberName, 2, 100)
+        && isValidDateStr(data.checkInDate)
+        && data.correctionType in ['void_mistake', 'close_open_visit', 'sport_adjustment', 'general_note']
+        && isValidString(data.previousSummary, 0, 300)
+        && isValidString(data.newSummary, 0, 300)
+        && isValidString(data.reason, 3, 300)
+        && data.appliedVoid is bool
+        && data.closedOpenVisit is bool
+        && isValidId(data.createdBy)
+        && data.createdBy == request.auth.uid
+        && isValidString(data.createdByName, 1, 100)
+        && data.createdAt == request.time;
+    }
+
+    function isValidWorkoutPlan(data, planId) {
+      return data.keys().hasAll([
+          'id', 'memberId', 'memberName', 'coachId', 'coachName', 'title',
+          'goal', 'scheduleSummary', 'instructions', 'exercises', 'active',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'memberId', 'memberName', 'coachId', 'coachName', 'title',
+          'goal', 'scheduleSummary', 'instructions', 'dietNotes', 'exercises', 'active',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id)
+        && data.id == planId
+        && isValidId(data.memberId)
+        && isValidString(data.memberName, 2, 100)
+        && isValidId(data.coachId)
+        && isValidString(data.coachName, 2, 100)
+        && isValidString(data.title, 2, 120)
+        && isValidString(data.goal, 0, 160)
+        && isValidString(data.scheduleSummary, 0, 200)
+        && isValidString(data.instructions, 0, 2000)
+        && (!('dietNotes' in data) || isValidString(data.dietNotes, 0, 2000))
+        && isValidStringList(data.exercises, 0, 40)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidWorkoutCompletion(data, completionId) {
+      return data.keys().hasAll(['id', 'memberId', 'planId', 'dateKey', 'completedIndices', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'memberId', 'planId', 'dateKey', 'completedIndices', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == completionId
+        && isValidId(data.memberId)
+        && isValidId(data.planId)
+        && isValidDateStr(data.dateKey)
+        && data.id == data.memberId + '_' + data.planId + '_' + data.dateKey
+        && data.completedIndices is list
+        && data.completedIndices.size() <= 40
+        && (
+          data.completedIndices.size() == 0
+          || (
+            data.completedIndices[0] is int
+            && data.completedIndices[0] >= 0
+            && data.completedIndices[0] < 40
+          )
+        )
+        && data.updatedAt == request.time;
+    }
+
+    function isValidOptionalHttpsUrl(val) {
+      return val is string
+        && val.size() <= 500
+        && (val == '' || val.matches('^https://[^\\s]+$'));
+    }
+
+    function isValidExercise(data, exerciseId) {
+      return data.keys().hasAll([
+          'id', 'title', 'titleLower', 'muscleGroup', 'sportId', 'sportName',
+          'difficulty', 'equipment', 'setsReps', 'videoUrl', 'thumbnailUrl',
+          'instructions', 'tips', 'active', 'createdAt', 'updatedAt', 'createdBy', 'createdByName'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'titleLower', 'muscleGroup', 'sportId', 'sportName',
+          'difficulty', 'equipment', 'setsReps', 'videoUrl', 'thumbnailUrl',
+          'instructions', 'tips', 'active', 'createdAt', 'updatedAt', 'createdBy', 'createdByName'
+        ])
+        && isValidId(data.id)
+        && data.id == exerciseId
+        && isValidString(data.title, 2, 120)
+        && isValidString(data.titleLower, 2, 140)
+        && data.muscleGroup in ['chest', 'back', 'shoulders', 'arms', 'legs', 'core', 'full_body', 'cardio', 'mobility', 'combat']
+        && isValidString(data.sportId, 0, 128)
+        && isValidString(data.sportName, 0, 80)
+        && data.difficulty in ['beginner', 'intermediate', 'advanced']
+        && isValidString(data.equipment, 0, 100)
+        && isValidString(data.setsReps, 0, 80)
+        && isValidOptionalHttpsUrl(data.videoUrl)
+        && isValidOptionalHttpsUrl(data.thumbnailUrl)
+        && isValidString(data.instructions, 0, 1500)
+        && isValidString(data.tips, 0, 600)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy)
+        && isValidString(data.createdByName, 1, 100);
+    }
+
+    function isValidLeaderboardEntry(data, memberId) {
+      return data.keys().hasAll([
+          'memberId', 'displayName', 'photoUrl', 'optedIn', 'monthKey',
+          'monthlyCheckIns', 'currentStreakDays', 'totalCheckIns', 'badgesCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'memberId', 'displayName', 'photoUrl', 'optedIn', 'monthKey',
+          'monthlyCheckIns', 'currentStreakDays', 'totalCheckIns', 'badgesCount', 'updatedAt'
+        ])
+        && isValidId(data.memberId)
+        && data.memberId == memberId
+        && isValidString(data.displayName, 2, 100)
+        && isValidPhotoUrl(data.photoUrl)
+        && data.optedIn is bool
+        && isValidMonthKey(data.monthKey)
+        && data.monthlyCheckIns is number && data.monthlyCheckIns >= 0 && data.monthlyCheckIns <= 62
+        && data.currentStreakDays is number && data.currentStreakDays >= 0 && data.currentStreakDays <= 3650
+        && data.totalCheckIns is number && data.totalCheckIns >= 0 && data.totalCheckIns <= 100000
+        && data.badgesCount is number && data.badgesCount >= 0 && data.badgesCount <= 20
+        && data.updatedAt == request.time;
+    }
+
+    function isValidGymCrowd(data) {
+      return data.keys().hasAll([
+          'dateKey', 'capacity', 'todayTotalCheckIns', 'activeHour',
+          'activeHourCount', 'prevHour', 'prevHourCount', 'manualOverrideCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'dateKey', 'capacity', 'todayTotalCheckIns', 'activeHour',
+          'activeHourCount', 'prevHour', 'prevHourCount', 'manualOverrideCount', 'updatedAt'
+        ])
+        && isValidDateStr(data.dateKey)
+        && data.capacity is number && data.capacity >= 10 && data.capacity <= 1000
+        && data.todayTotalCheckIns is number && data.todayTotalCheckIns >= 0 && data.todayTotalCheckIns <= 10000
+        && data.activeHour is number && data.activeHour >= 0 && data.activeHour <= 23
+        && data.activeHourCount is number && data.activeHourCount >= 0 && data.activeHourCount <= 1000
+        && data.prevHour is number && data.prevHour >= -1 && data.prevHour <= 23
+        && data.prevHourCount is number && data.prevHourCount >= 0 && data.prevHourCount <= 1000
+        && data.manualOverrideCount is number && data.manualOverrideCount >= -1 && data.manualOverrideCount <= 1000
+        && data.updatedAt == request.time;
+    }
+
+    function isValidFinanceSettings(data) {
+      return data.keys().hasAll([
+          'staffExpenseLimitEgp', 'receiptPrefix', 'currencyUnit',
+          'requireReferenceForNonCash', 'defaultOpeningBalanceEgp', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'staffExpenseLimitEgp', 'receiptPrefix', 'currencyUnit',
+          'requireReferenceForNonCash', 'defaultOpeningBalanceEgp', 'updatedAt', 'updatedBy'
+        ])
+        && data.staffExpenseLimitEgp is int && data.staffExpenseLimitEgp >= 0 && data.staffExpenseLimitEgp <= 100000
+        && isValidString(data.receiptPrefix, 2, 12) && data.receiptPrefix.matches('^[A-Z0-9]{2,12}$')
+        && data.currencyUnit == 'EGP'
+        && data.requireReferenceForNonCash is bool
+        && data.defaultOpeningBalanceEgp is int && data.defaultOpeningBalanceEgp >= 0 && data.defaultOpeningBalanceEgp <= 1000000
+        && data.updatedAt == request.time
+        && isValidId(data.updatedBy) && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidIncomeCategory(data, categoryId) {
+      return data.keys().hasAll([
+          'id', 'name', 'nameLower', 'code', 'description', 'defaultAmountEgp',
+          'active', 'sortOrder', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'nameLower', 'code', 'description', 'defaultAmountEgp',
+          'active', 'sortOrder', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id) && data.id == categoryId
+        && isValidString(data.name, 2, 80)
+        && isValidString(data.nameLower, 2, 100)
+        && isValidString(data.code, 2, 40) && data.code.matches('^[a-z0-9_]{2,40}$')
+        && isValidString(data.description, 0, 300)
+        && data.defaultAmountEgp is int && data.defaultAmountEgp >= 0 && data.defaultAmountEgp <= 1000000
+        && data.active is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidExpenseCategory(data, categoryId) {
+      return data.keys().hasAll([
+          'id', 'name', 'nameLower', 'code', 'description', 'isRecurring',
+          'recurringAmountEgp', 'recurringDayOfMonth', 'defaultVendor',
+          'active', 'sortOrder', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'nameLower', 'code', 'description', 'isRecurring',
+          'recurringAmountEgp', 'recurringDayOfMonth', 'defaultVendor',
+          'active', 'sortOrder', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id) && data.id == categoryId
+        && isValidString(data.name, 2, 80)
+        && isValidString(data.nameLower, 2, 100)
+        && isValidString(data.code, 2, 40) && data.code.matches('^[a-z0-9_]{2,40}$')
+        && isValidString(data.description, 0, 300)
+        && data.isRecurring is bool
+        && data.recurringAmountEgp is int && data.recurringAmountEgp >= 0 && data.recurringAmountEgp <= 1000000
+        && data.recurringDayOfMonth is int && data.recurringDayOfMonth >= 1 && data.recurringDayOfMonth <= 28
+        && isValidString(data.defaultVendor, 0, 100)
+        && data.active is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidReceiptCounter(data, yearKey) {
+      return data.keys().hasAll(['year', 'lastNumber', 'updatedAt'])
+        && data.keys().hasOnly(['year', 'lastNumber', 'updatedAt'])
+        && data.year is string && data.year.matches('^[0-9]{4}$') && data.year == yearKey
+        && data.lastNumber is int && data.lastNumber >= 1 && data.lastNumber <= 999999
+        && data.updatedAt == request.time;
+    }
+
+    function isValidInstallment(data, installmentId) {
+      return data.keys().hasAll([
+          'id', 'subscriptionId', 'memberId', 'memberName', 'memberPhone',
+          'installmentNumber', 'dueDate', 'amountEgp', 'paidAmountEgp',
+          'status', 'paymentId', 'notes', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'subscriptionId', 'memberId', 'memberName', 'memberPhone',
+          'installmentNumber', 'dueDate', 'amountEgp', 'paidAmountEgp',
+          'status', 'paymentId', 'notes', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id) && data.id == installmentId
+        && isValidId(data.subscriptionId)
+        && isValidId(data.memberId)
+        && isValidString(data.memberName, 2, 100)
+        && isValidString(data.memberPhone, 0, 20)
+        && data.installmentNumber is int && data.installmentNumber >= 1 && data.installmentNumber <= 60
+        && isValidDateStr(data.dueDate)
+        && data.amountEgp is int && data.amountEgp > 0 && data.amountEgp <= 500000
+        && data.paidAmountEgp is int && data.paidAmountEgp >= 0 && data.paidAmountEgp <= data.amountEgp
+        && data.status in ['pending', 'paid', 'partial', 'cancelled']
+        && (data.paymentId == '' || isValidId(data.paymentId))
+        && isValidString(data.notes, 0, 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidPayrollRun(data, runId) {
+      return data.keys().hasAll([
+          'id', 'monthKey', 'status', 'totalNetEgp', 'totalPaidEgp',
+          'itemsCount', 'notes', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'monthKey', 'status', 'totalNetEgp', 'totalPaidEgp',
+          'itemsCount', 'notes', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidMonthKey(data.id) && data.id == runId
+        && isValidMonthKey(data.monthKey) && data.monthKey == runId
+        && data.status in ['draft', 'finalized']
+        && data.totalNetEgp is int && data.totalNetEgp >= 0 && data.totalNetEgp <= 10000000
+        && data.totalPaidEgp is int && data.totalPaidEgp >= 0 && data.totalPaidEgp <= 10000000
+        && data.itemsCount is int && data.itemsCount >= 0 && data.itemsCount <= 500
+        && isValidString(data.notes, 0, 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidPayrollItem(data, itemId) {
+      return data.keys().hasAll([
+          'id', 'runId', 'monthKey', 'employeeUid', 'employeeName', 'employeeRole',
+          'salaryType', 'baseAmountEgp', 'commissionUnits', 'commissionRateEgp',
+          'commissionTotalEgp', 'bonusEgp', 'deductionEgp', 'advanceDeductionEgp',
+          'adjustmentReason', 'netAmountEgp', 'status', 'paymentMethod', 'paidDate',
+          'receiptNumber', 'voidReason', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'runId', 'monthKey', 'employeeUid', 'employeeName', 'employeeRole',
+          'salaryType', 'commissionBasis', 'baseAmountEgp', 'commissionUnits', 'commissionRateEgp',
+          'commissionTotalEgp', 'bonusEgp', 'deductionEgp', 'advanceDeductionEgp',
+          'adjustmentReason', 'netAmountEgp', 'status', 'paymentMethod', 'paidDate',
+          'receiptNumber', 'voidReason', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id) && data.id == itemId
+        && isValidMonthKey(data.runId)
+        && isValidMonthKey(data.monthKey)
+        && data.runId == data.monthKey
+        && isValidId(data.employeeUid)
+        && isValidString(data.employeeName, 2, 100)
+        && data.employeeRole in ['coach', 'staff']
+        && data.salaryType in ['fixed', 'commission_per_member', 'commission_per_session', 'mixed']
+        && (!('commissionBasis' in data) || data.commissionBasis in ['member', 'session', 'none'])
+        && data.baseAmountEgp is int && data.baseAmountEgp >= 0 && data.baseAmountEgp <= 500000
+        && data.commissionUnits is int && data.commissionUnits >= 0 && data.commissionUnits <= 5000
+        && data.commissionRateEgp is int && data.commissionRateEgp >= 0 && data.commissionRateEgp <= 500000
+        && data.commissionTotalEgp is int && data.commissionTotalEgp >= 0 && data.commissionTotalEgp <= 1000000
+        && data.commissionTotalEgp == (data.commissionUnits * data.commissionRateEgp)
+        && data.bonusEgp is int && data.bonusEgp >= 0 && data.bonusEgp <= 500000
+        && data.deductionEgp is int && data.deductionEgp >= 0 && data.deductionEgp <= 500000
+        && data.advanceDeductionEgp is int && data.advanceDeductionEgp >= 0 && data.advanceDeductionEgp <= 500000
+        && isValidString(data.adjustmentReason, 0, 300)
+        && ((data.bonusEgp == 0 && data.deductionEgp == 0) || isValidString(data.adjustmentReason, 3, 300))
+        && data.netAmountEgp is int && data.netAmountEgp >= 0 && data.netAmountEgp <= 1000000
+        && data.netAmountEgp == (data.baseAmountEgp + data.commissionTotalEgp + data.bonusEgp - data.deductionEgp - data.advanceDeductionEgp)
+        && data.status in ['draft', 'paid', 'voided']
+        && data.paymentMethod in ['cash', 'vodafone_cash', 'instapay', 'card']
+        && isValidOptionalDateStr(data.paidDate)
+        && isValidString(data.receiptNumber, 0, 40)
+        && isValidString(data.voidReason, 0, 300)
+        && (data.status != 'paid' || (isValidDateStr(data.paidDate) && isValidString(data.receiptNumber, 3, 40)))
+        && (data.status != 'voided' || isValidString(data.voidReason, 3, 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidAdvance(data, advanceId) {
+      return data.keys().hasAll([
+          'id', 'employeeUid', 'employeeName', 'employeeRole', 'amountEgp',
+          'monthlyDeductionEgp', 'remainingEgp', 'advanceDate', 'method',
+          'notes', 'status', 'voidReason', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'employeeUid', 'employeeName', 'employeeRole', 'amountEgp',
+          'monthlyDeductionEgp', 'remainingEgp', 'advanceDate', 'method',
+          'notes', 'status', 'voidReason', 'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id) && data.id == advanceId
+        && isValidId(data.employeeUid)
+        && isValidString(data.employeeName, 2, 100)
+        && data.employeeRole in ['coach', 'staff']
+        && data.amountEgp is int && data.amountEgp > 0 && data.amountEgp <= 500000
+        && data.monthlyDeductionEgp is int && data.monthlyDeductionEgp > 0 && data.monthlyDeductionEgp <= data.amountEgp
+        && data.remainingEgp is int && data.remainingEgp >= 0 && data.remainingEgp <= data.amountEgp
+        && isValidDateStr(data.advanceDate)
+        && data.method in ['cash', 'vodafone_cash', 'instapay', 'card']
+        && isValidString(data.notes, 0, 300)
+        && data.status in ['active', 'settled', 'voided']
+        && isValidString(data.voidReason, 0, 300)
+        && (data.status != 'voided' || isValidString(data.voidReason, 3, 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidDeliveredClass(data, entryId) {
+      return data.keys().hasAll([
+          'id', 'coachId', 'coachName', 'classId', 'classTitle', 'sessionDate', 'monthKey',
+          'sessionsCount', 'source', 'attendanceId', 'notes', 'status',
+          'voidReason', 'voidedAt', 'voidedBy', 'createdAt', 'createdBy', 'createdByName'
+        ])
+        && data.keys().hasOnly([
+          'id', 'coachId', 'coachName', 'classId', 'classTitle', 'sessionDate', 'monthKey',
+          'sessionsCount', 'source', 'attendanceId', 'notes', 'status',
+          'voidReason', 'voidedAt', 'voidedBy', 'createdAt', 'createdBy', 'createdByName'
+        ])
+        && isValidId(data.id) && data.id == entryId
+        && isValidId(data.coachId)
+        && isValidString(data.coachName, 2, 100)
+        && (data.classId == '' || isValidId(data.classId))
+        && isValidString(data.classTitle, 2, 100)
+        && isValidDateStr(data.sessionDate)
+        && isValidMonthKey(data.monthKey)
+        && data.sessionDate[0:7] == data.monthKey
+        && data.sessionsCount is int && data.sessionsCount >= 1 && data.sessionsCount <= 50
+        && data.source in ['manual', 'attendance']
+        && (data.attendanceId == '' || isValidId(data.attendanceId))
+        && isValidString(data.notes, 0, 300)
+        && data.status in ['completed', 'voided']
+        && isValidString(data.voidReason, 0, 300)
+        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && (data.voidedBy == '' || isValidId(data.voidedBy))
+        && data.createdAt is timestamp
+        && isValidId(data.createdBy)
+        && isValidString(data.createdByName, 1, 100);
+    }
+
     // =========================================================================
-    // Collection Rules
+    // Phase 1 Collection Rules
     // =========================================================================
 
-    // 1. System Setup Lock (Non-PII boolean gate)
     match /system/setup {
       allow get: if true;
       allow list: if false;
@@ -256,7 +1628,6 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 2. System Settings (Admin writes, active users read)
     match /system/settings {
       allow get: if isActiveUser() || isAdmin();
       allow list: if false;
@@ -267,12 +1638,18 @@ service cloud.firestore {
         && isValidSystemSettings(incoming())
         && isAdmin()
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'gymName', 'gymNameEn', 'phone', 'address', 'workingHours', 'updatedAt', 'updatedBy'
+          'gymName', 'gymNameEn', 'phone', 'address', 'workingHours',
+          'bookingCancelHoursBefore',
+          'expiredCheckInMode', 'autoCloseVisitsTime',
+          'gymCapacity', 'crowdLowMaxPct', 'crowdMediumMaxPct',
+          'qrRefreshSeconds',
+          'geofenceEnabled', 'gymLatitude', 'gymLongitude', 'geofenceRadiusMeters',
+          'whatsappTemplateExpiring', 'whatsappTemplateDebt', 'whatsappTemplateAbsent',
+          'updatedAt', 'updatedBy'
         ]);
       allow delete: if false;
     }
 
-    // 3. Authoritative Admin Markers
     match /admins/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
       allow list: if isAdmin();
@@ -300,22 +1677,20 @@ service cloud.firestore {
         && uid != request.auth.uid;
     }
 
-    // 4. User Accounts (Strict RBAC + PII Isolation + Soft-Disable Only)
     match /users/{uid} {
-      // Allow a signed-in user to read their own doc so disabled accounts see a clear Arabic notice before sign-out.
       allow get: if isSignedIn()
         && isValidId(uid)
         && (
           request.auth.uid == uid
           || isAdmin()
-          || (isStaff() && existing().role in ['trainee', 'coach'])
+          || (isStaff() && existing().role in ['trainee', 'coach', 'staff'])
           || (isCoach() && existing().role == 'trainee' && existing().assignedCoachId == request.auth.uid)
         );
 
       allow list: if isSignedIn()
         && (
           isAdmin()
-          || (isStaff() && resource.data.role in ['trainee', 'coach'])
+          || (isStaff() && resource.data.role in ['trainee', 'coach', 'staff'])
           || (isCoach() && resource.data.role == 'trainee' && resource.data.assignedCoachId == request.auth.uid)
         );
 
@@ -327,6 +1702,7 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && (
           isAdmin()
+          || (isStaff() && incoming().role == 'trainee' && incoming().active == true)
           || (
             isFirstRunBootstrap()
             && uid == request.auth.uid
@@ -345,48 +1721,54 @@ service cloud.firestore {
         && incoming().createdBy == existing().createdBy
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Admin updating another account's full management fields
+          // Tier 1: Admin updating another account's management fields
           (
             isAdmin()
             && uid != request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'username', 'phone', 'role', 'active',
+              'fullName', 'fullNameLower', 'username', 'phone', 'role', 'active',
               'recoveryEmail', 'photoUrl', 'assignedCoachId',
               'mustChangePassword', 'notes', 'updatedAt'
             ])
           )
           ||
-          // Tier 1b: Admin updating own profile (cannot disable self or demote own role)
+          // Tier 1b: Admin updating own profile
           (
             isAdmin()
             && uid == request.auth.uid
             && incoming().active == true
             && incoming().role == 'admin'
+            && incoming().mustChangePassword == existing().mustChangePassword
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fullName', 'username', 'phone', 'recoveryEmail',
-              'photoUrl', 'mustChangePassword', 'leaderboardOptIn', 'notes', 'updatedAt'
+              'fullName', 'fullNameLower', 'username', 'phone', 'recoveryEmail',
+              'photoUrl', 'leaderboardOptIn', 'notes', 'updatedAt'
             ])
           )
           ||
-          // Tier 2: Any active user updating own allowed fields (photo, leaderboard opt-in, clearing password change flag)
+          // Tier 1c: Staff updating trainee operational profile link (never role or active escalation)
+          (
+            isStaff()
+            && existing().role == 'trainee'
+            && incoming().role == 'trainee'
+            && incoming().mustChangePassword == existing().mustChangePassword
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'fullNameLower', 'phone', 'photoUrl', 'assignedCoachId', 'notes', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 2: Any active user updating ONLY own photo and leaderboard opt-in
           (
             isActiveUser()
             && uid == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'photoUrl', 'leaderboardOptIn', 'mustChangePassword', 'updatedAt'
+              'photoUrl', 'leaderboardOptIn', 'updatedAt'
             ])
-            && (
-              incoming().mustChangePassword == existing().mustChangePassword
-              || (existing().mustChangePassword == true && incoming().mustChangePassword == false)
-            )
           )
         );
 
-      // Accounts are soft-disabled via active: false; never hard-deleted.
       allow delete: if false;
     }
 
-    // 5. Hashed Login Index (SHA-256 lookup only, zero PII, list forbidden)
     match /loginIndex/{lookupId} {
       allow get: if isValidId(lookupId) && lookupId.size() == 64;
       allow list: if false;
@@ -394,7 +1776,7 @@ service cloud.firestore {
         && isValidId(lookupId)
         && lookupId.size() == 64
         && isValidLoginIndex(incoming())
-        && (isAdmin() || isFirstRunBootstrap());
+        && (isAdmin() || isStaff() || isFirstRunBootstrap());
       allow update: if isSignedIn()
         && isValidId(lookupId)
         && lookupId.size() == 64
@@ -407,7 +1789,6 @@ service cloud.firestore {
         && isAdmin();
     }
 
-    // 6. Immutable Audit Log (Admin read, append-only create, never update/delete)
     match /auditLogs/{logId} {
       allow get: if isSignedIn() && isValidId(logId) && isAdmin();
       allow list: if isAdmin();
@@ -417,17 +1798,22 @@ service cloud.firestore {
         && (
           (isAdmin() && incoming().actorRole == 'admin')
           || (isFirstRunBootstrap() && incoming().action == 'SYSTEM_INITIALIZED' && incoming().actorRole == 'admin')
+          || (isStaff() && incoming().actorRole == 'staff' && isStaffAllowedAuditAction(incoming().action))
+          || (isCoach() && incoming().actorRole == 'coach' && isCoachAllowedAuditAction(incoming().action))
           || (
             isActiveUser()
-            && incoming().action == 'PASSWORD_CHANGED'
-            && incoming().targetUid == request.auth.uid
             && incoming().actorRole == userDoc(request.auth.uid).data.role
+            && (
+              (incoming().action == 'PASSWORD_CHANGED' && incoming().targetUid == request.auth.uid)
+              || (incoming().action in ['ATTENDANCE_CHECKED_IN', 'ATTENDANCE_CHECKED_OUT'] && incoming().targetUid == request.auth.uid)
+              || (incoming().action == 'MEASUREMENT_RECORDED' && incoming().targetUid == request.auth.uid)
+              || incoming().action in ['BOOKING_CREATED', 'BOOKING_CANCELLED']
+            )
           )
         );
       allow update, delete: if false;
     }
 
-    // 7. Summary Counters (Minimizes Firestore reads)
     match /summary/accounts {
       allow get: if isAdmin();
       allow list: if false;
@@ -436,10 +1822,1499 @@ service cloud.firestore {
         && (isAdmin() || isFirstRunBootstrap());
       allow update: if isSignedIn()
         && isValidAccountsSummary(incoming())
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalUsers', 'activeAdmins', 'activeStaff',
+              'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'
+            ])
+          )
+          || (
+            isStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalUsers', 'activeTrainees', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /summary/operations {
+      allow get: if isAdminOrStaff();
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && isValidOperationsSummary(incoming())
+        && isAdminOrStaff();
+      allow delete: if false;
+    }
+
+    // Admin-only read; Staff can increment totals atomically when recording/voiding a payment without reading profit
+    match /summary/finance {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && isValidFinanceSummary(incoming())
+        && isAdminOrStaff();
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Phase 2 Collection Rules
+    // =========================================================================
+
+    // 1. Sports / Activities (Admin writes, active users read; trainees only see active sports)
+    match /sports/{sportId} {
+      allow get: if isSignedIn()
+        && isValidId(sportId)
+        && isActiveUser()
+        && (isAdminOrStaff() || isCoach() || existing().active == true);
+      allow list: if isActiveUser()
+        && (isAdminOrStaff() || isCoach() || resource.data.active == true);
+      allow create: if isSignedIn()
+        && isValidId(sportId)
+        && isValidSport(incoming(), sportId)
         && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(sportId)
+        && isValidSport(incoming(), sportId)
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'totalUsers', 'activeAdmins', 'activeStaff',
-          'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'
+          'name', 'nameLower', 'icon', 'color', 'description',
+          'maxCapacity', 'defaultCoachIds', 'defaultCoachNames', 'active', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 2. Subscription Plans (Admin & Staff manage; trainees read active plans only)
+    match /plans/{planId} {
+      allow get: if isSignedIn()
+        && isValidId(planId)
+        && isActiveUser()
+        && (isAdminOrStaff() || isCoach() || existing().active == true);
+      allow list: if isActiveUser()
+        && (isAdminOrStaff() || isCoach() || resource.data.active == true);
+      allow create: if isSignedIn()
+        && isValidId(planId)
+        && isValidPlan(incoming(), planId)
+        && isAdminOrStaff()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(planId)
+        && isValidPlan(incoming(), planId)
+        && isAdminOrStaff()
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'nameLower', 'sportIds', 'sportNames', 'type',
+          'durationDays', 'sessionCount', 'priceEgp', 'allowedFreezeDays',
+          'description', 'active', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 3. Members & Measurements Subcollection (Strict RBAC + Master Gate)
+    match /members/{memberId} {
+      allow get: if isSignedIn()
+        && isValidId(memberId)
+        && isActiveUser()
+        && (
+          isAdminOrStaff()
+          || (isCoach() && existing().assignedCoachId == request.auth.uid)
+          || request.auth.uid == memberId
+        );
+      allow list: if isActiveUser()
+        && (
+          isAdminOrStaff()
+          || (isCoach() && resource.data.assignedCoachId == request.auth.uid)
+          || resource.data.userUid == request.auth.uid
+        );
+      allow create: if isSignedIn()
+        && isValidId(memberId)
+        && isValidMember(incoming(), memberId)
+        && isAdminOrStaff()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(memberId)
+        && isValidMember(incoming(), memberId)
+        && incoming().id == existing().id
+        && incoming().userUid == existing().userUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin & Staff full member management
+          (
+            isAdminOrStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'fullNameLower', 'phone', 'username', 'photoUrl',
+              'birthDate', 'gender', 'goal', 'goalWeightKg', 'emergencyContactName', 'emergencyContactPhone',
+              'healthNotes', 'coachNotes', 'startDate', 'assignedCoachId', 'assignedCoachName',
+              'sportIds', 'activeSubscriptionId', 'subscriptionStatus', 'subscriptionEndDate',
+              'remainingSessions', 'totalDebtEgp', 'attendanceCount', 'lastAttendanceAt',
+              'latestWeightKg', 'latestHeightCm', 'latestBodyFatPct', 'active', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 2: Assigned Coach can ONLY update coachNotes, goalWeightKg, and latest measurement snapshot
+          (
+            isCoach()
+            && existing().assignedCoachId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'coachNotes', 'goalWeightKg', 'latestWeightKg', 'latestHeightCm', 'latestBodyFatPct', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 3: Trainee can update own photoUrl, fitness goal, and own body measurement snapshot
+          (
+            isActiveUser()
+            && request.auth.uid == memberId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'photoUrl', 'goal', 'goalWeightKg', 'latestWeightKg', 'latestHeightCm', 'latestBodyFatPct', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 4: Trainee self-check-in via active attendanceCodes/current QR (verified via getAfter on openVisits + attendance)
+          (
+            isActiveUser()
+            && request.auth.uid == memberId
+            && existing().subscriptionStatus in ['active', 'expiring']
+            && existsAfter(/databases/$(database)/documents/openVisits/$(memberId))
+            && getAfter(/databases/$(database)/documents/openVisits/$(memberId)).data.status == 'open'
+            && getAfter(/databases/$(database)/documents/openVisits/$(memberId)).data.updatedAt == request.time
+            && matchesActiveAttendanceCode(getAfter(/databases/$(database)/documents/openVisits/$(memberId)).data.lastQrCode)
+            && incoming().attendanceCount == existing().attendanceCount + 1
+            && (
+              (
+                getAfter(/databases/$(database)/documents/attendance/$(getAfter(/databases/$(database)/documents/openVisits/$(memberId)).data.activeAttendanceId)).data.sessionDeducted == true
+                && incoming().remainingSessions == existing().remainingSessions - 1
+                && incoming().remainingSessions >= 0
+              )
+              || (
+                getAfter(/databases/$(database)/documents/attendance/$(getAfter(/databases/$(database)/documents/openVisits/$(memberId)).data.activeAttendanceId)).data.sessionDeducted == false
+                && incoming().remainingSessions == existing().remainingSessions
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'attendanceCount', 'lastAttendanceAt', 'remainingSessions', 'subscriptionStatus', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+
+      // Subcollection: Body Measurements History (Master Gate verifies parent member)
+      match /measurements/{measurementId} {
+        allow get: if isSignedIn()
+          && isValidId(memberId)
+          && isValidId(measurementId)
+          && isActiveUser()
+          && (
+            isAdminOrStaff()
+            || request.auth.uid == memberId
+            || (
+              isCoach()
+              && exists(/databases/$(database)/documents/members/$(memberId))
+              && get(/databases/$(database)/documents/members/$(memberId)).data.assignedCoachId == request.auth.uid
+            )
+          );
+        allow list: if isSignedIn()
+          && isValidId(memberId)
+          && isActiveUser()
+          && (
+            isAdminOrStaff()
+            || (request.auth.uid == memberId && resource.data.memberId == memberId)
+            || (
+              isCoach()
+              && exists(/databases/$(database)/documents/members/$(memberId))
+              && get(/databases/$(database)/documents/members/$(memberId)).data.assignedCoachId == request.auth.uid
+              && resource.data.memberId == memberId
+            )
+          );
+        allow create: if isSignedIn()
+          && isValidId(memberId)
+          && isValidId(measurementId)
+          && isValidMeasurement(incoming(), memberId, measurementId)
+          && exists(/databases/$(database)/documents/members/$(memberId))
+          && (
+            isAdminOrStaff()
+            || (
+              isCoach()
+              && get(/databases/$(database)/documents/members/$(memberId)).data.assignedCoachId == request.auth.uid
+            )
+            || (
+              isActiveUser()
+              && request.auth.uid == memberId
+              && (!('recordedByRole' in incoming()) || incoming().recordedByRole == 'trainee')
+            )
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // 4. Subscriptions (Admin/Staff manage; Coach reads assigned trainees; Trainee reads own)
+    match /subscriptions/{subscriptionId} {
+      allow get: if isSignedIn()
+        && isValidId(subscriptionId)
+        && isActiveUser()
+        && (
+          isAdminOrStaff()
+          || (isCoach() && existing().assignedCoachId == request.auth.uid)
+          || existing().memberId == request.auth.uid
+        );
+      allow list: if isActiveUser()
+        && (
+          isAdminOrStaff()
+          || (isCoach() && resource.data.assignedCoachId == request.auth.uid)
+          || resource.data.memberId == request.auth.uid
+        );
+      allow create: if isSignedIn()
+        && isValidId(subscriptionId)
+        && isValidSubscription(incoming(), subscriptionId)
+        && isAdminOrStaff()
+        && exists(/databases/$(database)/documents/members/$(incoming().memberId))
+        && exists(/databases/$(database)/documents/plans/$(incoming().planId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(subscriptionId)
+        && isValidSubscription(incoming(), subscriptionId)
+        && existing().status != 'cancelled'
+        && incoming().id == existing().id
+        && incoming().memberId == existing().memberId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdminOrStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'endDate', 'usedSessions', 'paidAmountEgp', 'remainingAmountEgp',
+              'usedFreezeDays', 'frozenAt', 'status', 'cancelReason', 'notes', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            isActiveUser()
+            && existing().memberId == request.auth.uid
+            && existing().type == 'sessions'
+            && existing().status in ['active', 'expiring']
+            && existsAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.status == 'open'
+            && matchesActiveAttendanceCode(getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.lastQrCode)
+            && getAfter(/databases/$(database)/documents/attendance/$(getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.activeAttendanceId)).data.memberId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/attendance/$(getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.activeAttendanceId)).data.sessionDeducted == true
+            && incoming().usedSessions == existing().usedSessions + 1
+            && incoming().usedSessions <= existing().totalSessions
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'usedSessions', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 5. Append-Only Payments Ledger (Admin-Only Void, Never Edit Amount/Method, Never Delete)
+    match /payments/{paymentId} {
+      allow get: if isSignedIn()
+        && isValidId(paymentId)
+        && isActiveUser()
+        && (isAdminOrStaff() || existing().memberId == request.auth.uid);
+      allow list: if isActiveUser()
+        && (isAdminOrStaff() || resource.data.memberId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(paymentId)
+        && isValidPayment(incoming(), paymentId)
+        && (
+          (isAdminOrStaff() && (!('kind' in incoming()) || incoming().kind != 'reversal'))
+          || (isAdmin() && ('kind' in incoming()) && incoming().kind == 'reversal')
+        )
+        && (
+          incoming().memberId == ''
+          || exists(/databases/$(database)/documents/members/$(incoming().memberId))
+        )
+        && incoming().status == 'completed'
+        && incoming().voidReason == ''
+        && incoming().voidedAt == null
+        && incoming().voidedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      // Strict Admin-Only Void Transition OR Shift Closing Lock (Staff CANNOT void!)
+      allow update: if isSignedIn()
+        && isValidId(paymentId)
+        && isValidPayment(incoming(), paymentId)
+        && (
+          (
+            isAdmin()
+            && existing().status == 'completed'
+            && incoming().status == 'voided'
+            && isValidString(incoming().voidReason, 3, 300)
+            && incoming().voidedAt == request.time
+            && incoming().voidedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'voidReason', 'voidedAt', 'voidedBy', 'reversalPaymentId'
+            ])
+          )
+          || (
+            isAdminOrStaff()
+            && (!('lockedByClosingId' in existing()) || existing().lockedByClosingId == '')
+            && ('lockedByClosingId' in incoming()) && isValidId(incoming().lockedByClosingId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lockedByClosingId'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 6a. Operational Coach Profiles (NO salary data)
+    match /coaches/{coachId} {
+      allow get: if isSignedIn()
+        && isValidId(coachId)
+        && isActiveUser()
+        && (isAdminOrStaff() || isCoach() || existing().active == true);
+      allow list: if isActiveUser()
+        && (isAdminOrStaff() || isCoach() || resource.data.active == true);
+      allow create: if isSignedIn()
+        && isValidId(coachId)
+        && isValidCoachProfile(incoming(), coachId)
+        && isAdminOrStaff()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(coachId)
+        && isValidCoachProfile(incoming(), coachId)
+        && isAdminOrStaff()
+        && incoming().id == existing().id
+        && incoming().userUid == existing().userUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'fullNameLower', 'phone', 'photoUrl', 'sportIds', 'sportNames',
+          'workingDays', 'workingHours', 'assignedTraineesCount', 'bio', 'active', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 6b. Coach Salaries & Commissions (STRICTLY ADMIN-ONLY — Staff & Coach DENIED)
+    match /coachCompensation/{coachId} {
+      allow get: if isSignedIn() && isValidId(coachId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn()
+        && isValidId(coachId)
+        && isValidCoachCompensation(incoming(), coachId)
+        && isAdmin();
+      allow delete: if false;
+    }
+
+    // 7. Weekly Schedule Classes
+    match /classes/{classId} {
+      allow get: if isSignedIn()
+        && isValidId(classId)
+        && isActiveUser()
+        && (isAdminOrStaff() || isCoach() || existing().active == true);
+      allow list: if isActiveUser()
+        && (isAdminOrStaff() || isCoach() || resource.data.active == true);
+      allow create: if isSignedIn()
+        && isValidId(classId)
+        && isValidGymClass(incoming(), classId)
+        && isAdminOrStaff()
+        && exists(/databases/$(database)/documents/sports/$(incoming().sportId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(classId)
+        && isValidGymClass(incoming(), classId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdminOrStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'sportId', 'sportName', 'sportColor', 'coachId', 'coachName',
+              'room', 'dayOfWeek', 'startTime', 'endTime', 'startMinutes', 'endMinutes',
+              'capacity', 'bookedCount', 'waitlistCount', 'recurringWeekly', 'active',
+              'notes', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 2: Active trainee updating booked/waitlist counters atomically with booking write
+          (
+            isActiveUser()
+            && existing().active == true
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'bookedCount', 'waitlistCount', 'updatedAt'
+            ])
+            && incoming().bookedCount >= existing().bookedCount - 1
+            && incoming().bookedCount <= existing().bookedCount + 1
+            && incoming().waitlistCount >= existing().waitlistCount - 1
+            && incoming().waitlistCount <= existing().waitlistCount + 1
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 8. Class Bookings & Waitlist
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn()
+        && isValidId(bookingId)
+        && isActiveUser()
+        && (
+          isAdminOrStaff()
+          || (isCoach() && existing().coachId == request.auth.uid)
+          || existing().memberId == request.auth.uid
+        );
+      allow list: if isActiveUser()
+        && (
+          isAdminOrStaff()
+          || (isCoach() && resource.data.coachId == request.auth.uid)
+          || resource.data.memberId == request.auth.uid
+        );
+      allow create: if isSignedIn()
+        && isValidId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && exists(/databases/$(database)/documents/classes/$(incoming().classId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && (
+          isAdminOrStaff()
+          || (
+            isActiveUser()
+            && incoming().memberId == request.auth.uid
+            && incoming().status in ['booked', 'waitlisted']
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(bookingId)
+        && isValidBooking(incoming(), bookingId)
+        && incoming().id == existing().id
+        && incoming().classId == existing().classId
+        && incoming().memberId == existing().memberId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdminOrStaff()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'waitlistPosition', 'cancelReason', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            isActiveUser()
+            && existing().memberId == request.auth.uid
+            && existing().status in ['booked', 'waitlisted']
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'cancelReason', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            isCoach()
+            && existing().coachId == request.auth.uid
+            && existing().status == 'booked'
+            && incoming().status in ['attended', 'no_show']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            isActiveUser()
+            && existing().memberId == request.auth.uid
+            && existing().status == 'booked'
+            && incoming().status == 'attended'
+            && existsAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.updatedAt == request.time
+            && getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.status == 'open'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 9a. Pre-Aggregated Operational Rollups (Admin & Staff read/write — no profit/salary fields)
+    match /reportsDaily/{dateKey} {
+      allow get: if isSignedIn() && isValidDateStr(dateKey) && isAdminOrStaff();
+      allow list: if isAdminOrStaff();
+      allow create, update: if isSignedIn()
+        && isValidDateStr(dateKey)
+        && isValidOperationalRollup(incoming(), dateKey)
+        && isAdminOrStaff();
+      allow delete: if false;
+    }
+
+    match /reportsMonthly/{monthKey} {
+      allow get: if isSignedIn() && monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$') && isAdminOrStaff();
+      allow list: if isAdminOrStaff();
+      allow create, update: if isSignedIn()
+        && monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$')
+        && isValidOperationalRollup(incoming(), monthKey)
+        && isAdminOrStaff();
+      allow delete: if false;
+    }
+
+    // 9b. Pre-Aggregated Financial/Profit Rollups (STRICTLY ADMIN-ONLY READ — Staff DENIED)
+    match /financeDaily/{dateKey} {
+      allow get: if isSignedIn() && isValidDateStr(dateKey) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn()
+        && isValidDateStr(dateKey)
+        && isValidFinancialRollup(incoming(), dateKey)
+        && isAdminOrStaff();
+      allow delete: if false;
+    }
+
+    match /financeMonthly/{monthKey} {
+      allow get: if isSignedIn() && monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$') && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isSignedIn()
+        && monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$')
+        && isValidFinancialRollup(incoming(), monthKey)
+        && isAdminOrStaff();
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Phase 3 Full Finance Collections
+    // =========================================================================
+
+    // 10. Append-Only Non-Subscription Other Income Ledger (Admin-Only Void, Never Delete)
+    match /otherIncome/{incomeId} {
+      allow get: if isSignedIn() && isValidId(incomeId) && (isAdmin() || (isStaff() && existing().createdBy == request.auth.uid));
+      allow list: if isAdmin() || (isStaff() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(incomeId)
+        && isValidOtherIncome(incoming(), incomeId)
+        && isAdminOrStaff()
+        && incoming().status == 'completed'
+        && incoming().voidReason == ''
+        && incoming().voidedAt == null
+        && incoming().voidedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(incomeId)
+        && isValidOtherIncome(incoming(), incomeId)
+        && isAdmin()
+        && existing().status == 'completed'
+        && incoming().status == 'voided'
+        && isValidString(incoming().voidReason, 3, 300)
+        && incoming().voidedAt == request.time
+        && incoming().voidedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'voidReason', 'voidedAt', 'voidedBy'
+        ]);
+      allow delete: if false;
+    }
+
+    // 11. Append-Only Gym Expenses Ledger (Admin full; Staff adds within limit or pending & reads own ONLY; Admin-Only Approve/Void)
+    match /expenses/{expenseId} {
+      allow get: if isSignedIn()
+        && isValidId(expenseId)
+        && (isAdmin() || (isStaff() && existing().createdBy == request.auth.uid));
+      allow list: if isAdmin() || (isStaff() && resource.data.createdBy == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(expenseId)
+        && isValidExpense(incoming(), expenseId)
+        && incoming().voidReason == ''
+        && incoming().voidedAt == null
+        && incoming().voidedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && (
+          (isAdmin() && incoming().status in ['completed', 'pending'])
+          || (
+            isStaff()
+            && (
+              (incoming().status == 'completed' && incoming().amountEgp <= getStaffExpenseLimit())
+              || (incoming().status == 'pending' && incoming().amountEgp > getStaffExpenseLimit())
+            )
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(expenseId)
+        && isValidExpense(incoming(), expenseId)
+        && (
+          (
+            isAdmin()
+            && existing().status in ['completed', 'pending']
+            && incoming().status == 'voided'
+            && isValidString(incoming().voidReason, 3, 300)
+            && incoming().voidedAt == request.time
+            && incoming().voidedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'voidReason', 'voidedAt', 'voidedBy'
+            ])
+          )
+          || (
+            isAdmin()
+            && existing().status == 'pending'
+            && incoming().status == 'completed'
+            && incoming().approvedAt == request.time
+            && incoming().approvedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'approvedAt', 'approvedBy'
+            ])
+          )
+          || (
+            isAdminOrStaff()
+            && (!('lockedByClosingId' in existing()) || existing().lockedByClosingId == '')
+            && ('lockedByClosingId' in incoming()) && isValidId(incoming().lockedByClosingId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lockedByClosingId'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 12. Append-Only Coach Salary & Commission Payouts (Admin full; Coach reads own ONLY; Staff DENIED)
+    match /coachPayouts/{payoutId} {
+      allow get: if isSignedIn()
+        && isValidId(payoutId)
+        && (isAdmin() || (isCoach() && existing().coachId == request.auth.uid));
+      allow list: if isAdmin() || (isCoach() && resource.data.coachId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(payoutId)
+        && isValidCoachPayout(incoming(), payoutId)
+        && isAdmin()
+        && exists(/databases/$(database)/documents/coaches/$(incoming().coachId))
+        && incoming().status == 'paid'
+        && incoming().voidReason == ''
+        && incoming().voidedAt == null
+        && incoming().voidedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(payoutId)
+        && isValidCoachPayout(incoming(), payoutId)
+        && isAdmin()
+        && existing().status == 'paid'
+        && incoming().status == 'voided'
+        && isValidString(incoming().voidReason, 3, 300)
+        && incoming().voidedAt == request.time
+        && incoming().voidedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'voidReason', 'voidedAt', 'voidedBy'
+        ]);
+      allow delete: if false;
+    }
+
+    // 13. Daily Cash Drawer Closings (Admin sees all; Staff sees/creates own ONLY; Admin-Only Void; Never Delete)
+    match /cashClosings/{closingId} {
+      allow get: if isSignedIn()
+        && isValidId(closingId)
+        && (isAdmin() || (isStaff() && existing().closedBy == request.auth.uid));
+      allow list: if isAdmin() || (isStaff() && resource.data.closedBy == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(closingId)
+        && isValidCashClosing(incoming(), closingId)
+        && isAdminOrStaff()
+        && incoming().status == 'closed'
+        && incoming().voidReason == ''
+        && incoming().voidedAt == null
+        && incoming().voidedBy == ''
+        && incoming().closedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(closingId)
+        && isValidCashClosing(incoming(), closingId)
+        && isAdmin()
+        && existing().status == 'closed'
+        && incoming().status == 'voided'
+        && isValidString(incoming().voidReason, 3, 300)
+        && incoming().voidedAt == request.time
+        && incoming().voidedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'voidReason', 'voidedAt', 'voidedBy'
+        ]);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Phase 4 Attendance, Rotating Reception QR & Trainee Portal Collections
+    // =========================================================================
+
+    // 14. Rotating Reception Kiosk Code (Admin & Staff read/write ONLY; trainees & coaches NEVER read directly!)
+    match /attendanceCodes/{docId} {
+      allow get: if docId == 'current' && isAdminOrStaff();
+      allow list: if false;
+      allow create, update: if docId == 'current'
+        && isSignedIn()
+        && isAdminOrStaff()
+        && isValidAttendanceCode(incoming());
+      allow delete: if false;
+    }
+
+    match /receptionQr/current {
+      allow get: if isAdminOrStaff();
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && isAdminOrStaff()
+        && isValidReceptionQr(incoming());
+      allow delete: if false;
+    }
+
+    // 14b. Single Open-Visit Lock per Member/Subject (blocks concurrent & double check-ins)
+    match /openVisits/{memberId} {
+      allow get: if isSignedIn()
+        && isValidId(memberId)
+        && isActiveUser()
+        && (
+          isAdminOrStaff()
+          || request.auth.uid == memberId
+          || (
+            isCoach()
+            && exists(/databases/$(database)/documents/members/$(memberId))
+            && get(/databases/$(database)/documents/members/$(memberId)).data.assignedCoachId == request.auth.uid
+          )
+        );
+      allow list: if isActiveUser() && isAdminOrStaff();
+      allow create: if isSignedIn()
+        && isValidId(memberId)
+        && isValidOpenVisit(incoming(), memberId)
+        && incoming().status == 'open'
+        && incoming().visitSeq == 1
+        && incoming().checkedInAt == request.time
+        && incoming().checkOutAt == null
+        && incoming().activeAttendanceId == memberId + '_' + incoming().checkInDate + '_v1'
+        && existsAfter(/databases/$(database)/documents/attendance/$(incoming().activeAttendanceId))
+        && getAfter(/databases/$(database)/documents/attendance/$(incoming().activeAttendanceId)).data.memberId == memberId
+        && (
+          isAdminOrStaff()
+          || (
+            isActiveUser()
+            && request.auth.uid == memberId
+            && incoming().subjectRole == userDoc(request.auth.uid).data.role
+            && matchesActiveAttendanceCode(incoming().lastQrCode)
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(memberId)
+        && isValidOpenVisit(incoming(), memberId)
+        && (
+          // Transition A: Check-in for next visit ONLY if previous visit is not open
+          (
+            existing().status != 'open'
+            && incoming().status == 'open'
+            && incoming().visitSeq == existing().visitSeq + 1
+            && incoming().checkedInAt == request.time
+            && incoming().checkOutAt == null
+            && incoming().activeAttendanceId == memberId + '_' + incoming().checkInDate + '_v' + string(incoming().visitSeq)
+            && existsAfter(/databases/$(database)/documents/attendance/$(incoming().activeAttendanceId))
+            && getAfter(/databases/$(database)/documents/attendance/$(incoming().activeAttendanceId)).data.memberId == memberId
+            && (
+              isAdminOrStaff()
+              || (
+                isActiveUser()
+                && request.auth.uid == memberId
+                && incoming().subjectRole == userDoc(request.auth.uid).data.role
+                && matchesActiveAttendanceCode(incoming().lastQrCode)
+              )
+            )
+          )
+          ||
+          // Transition B: Check-out or auto-close of currently open visit
+          (
+            existing().status == 'open'
+            && incoming().status in ['closed', 'auto_closed']
+            && incoming().visitSeq == existing().visitSeq
+            && incoming().activeAttendanceId == existing().activeAttendanceId
+            && incoming().checkedInAt == existing().checkedInAt
+            && incoming().checkOutAt == request.time
+            && (
+              isAdminOrStaff()
+              || (
+                isActiveUser()
+                && request.auth.uid == memberId
+                && incoming().status == 'closed'
+                && matchesActiveAttendanceCode(incoming().lastQrCode)
+              )
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 15. Append-Only Attendance Ledger (deterministic IDs, single open visit, -1 session delta, Void & Check-Out Only)
+    match /attendance/{attendanceId} {
+      allow get: if isSignedIn()
+        && isValidId(attendanceId)
+        && isActiveUser()
+        && (
+          isAdminOrStaff()
+          || (isCoach() && existing().assignedCoachId == request.auth.uid)
+          || existing().memberId == request.auth.uid
+        );
+      allow list: if isActiveUser()
+        && (
+          isAdminOrStaff()
+          || (isCoach() && resource.data.assignedCoachId == request.auth.uid)
+          || resource.data.memberId == request.auth.uid
+        );
+      allow create: if isSignedIn()
+        && isValidId(attendanceId)
+        && isValidAttendance(incoming(), attendanceId)
+        && incoming().status == 'valid'
+        && incoming().voidReason == ''
+        && incoming().voidedAt == null
+        && incoming().voidedBy == ''
+        && incoming().recordedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && ('visitSeq' in incoming())
+        && ('visitStatus' in incoming() && incoming().visitStatus == 'open')
+        && attendanceId == incoming().memberId + '_' + incoming().checkInDate + '_v' + string(incoming().visitSeq)
+        && existsAfter(/databases/$(database)/documents/openVisits/$(incoming().memberId))
+        && getAfter(/databases/$(database)/documents/openVisits/$(incoming().memberId)).data.activeAttendanceId == attendanceId
+        && getAfter(/databases/$(database)/documents/openVisits/$(incoming().memberId)).data.status == 'open'
+        && (
+          // Admin & Staff check-in (Trainee OR Coach/Staff shift via manual, personal_qr, or offline-queued reception desk)
+          (
+            isAdminOrStaff()
+            && (
+              (
+                (!('subjectRole' in incoming()) || incoming().subjectRole == 'trainee')
+                && exists(/databases/$(database)/documents/members/$(incoming().memberId))
+                && (!incoming().overrideExpired || isValidString(incoming().overrideReason, 3, 200))
+              )
+              ||
+              (
+                ('subjectRole' in incoming())
+                && incoming().subjectRole in ['coach', 'staff']
+                && userDocExists(incoming().memberId)
+                && userDoc(incoming().memberId).data.active == true
+                && userDoc(incoming().memberId).data.role == incoming().subjectRole
+                && incoming().subscriptionId == ''
+                && incoming().sessionDeducted == false
+                && incoming().remainingSessionsAfter == 0
+                && incoming().overrideExpired == false
+              )
+            )
+          )
+          ||
+          // Online Self-check-in via live attendanceCodes/current (Trainee OR Coach/Staff shift)
+          (
+            isActiveUser()
+            && incoming().memberId == request.auth.uid
+            && incoming().method == 'qr'
+            && (!('isOfflineQueued' in incoming()) || incoming().isOfflineQueued == false)
+            && incoming().overrideExpired == false
+            && incoming().overrideReason == ''
+            && matchesActiveAttendanceCode(incoming().qrToken)
+            && (
+              // Trainee self-check-in: valid active/expiring subscription + exact -1 session deduction check
+              (
+                userDoc(request.auth.uid).data.role == 'trainee'
+                && (!('subjectRole' in incoming()) || incoming().subjectRole == 'trainee')
+                && exists(/databases/$(database)/documents/members/$(request.auth.uid))
+                && get(/databases/$(database)/documents/members/$(request.auth.uid)).data.subscriptionStatus in ['active', 'expiring']
+                && (
+                  get(/databases/$(database)/documents/members/$(request.auth.uid)).data.activeSubscriptionId == ''
+                  || (
+                    incoming().subscriptionId == get(/databases/$(database)/documents/members/$(request.auth.uid)).data.activeSubscriptionId
+                    && (
+                      get(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId)).data.type != 'sessions'
+                      || (
+                        incoming().sessionDeducted == true
+                        && get(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId)).data.usedSessions < get(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId)).data.totalSessions
+                        && getAfter(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId)).data.usedSessions == get(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId)).data.usedSessions + 1
+                      )
+                    )
+                  )
+                )
+              )
+              ||
+              // Coach or Staff self shift check-in: role matches /users/{uid}.role, zero subscription deduction
+              (
+                userDoc(request.auth.uid).data.role in ['coach', 'staff']
+                && ('subjectRole' in incoming())
+                && incoming().subjectRole == userDoc(request.auth.uid).data.role
+                && incoming().subscriptionId == ''
+                && incoming().sessionDeducted == false
+                && incoming().remainingSessionsAfter == 0
+              )
+            )
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(attendanceId)
+        && isValidAttendance(incoming(), attendanceId)
+        && (
+          // Case A: Admin & Staff void an existing valid record
+          (
+            isAdminOrStaff()
+            && existing().status == 'valid'
+            && incoming().status == 'voided'
+            && isValidString(incoming().voidReason, 3, 300)
+            && incoming().voidedAt == request.time
+            && incoming().voidedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'voidReason', 'voidedAt', 'voidedBy'
+            ])
+          )
+          ||
+          // Case B: Check-Out or Auto-Close of an open visit
+          (
+            existing().status == 'valid'
+            && (!('visitStatus' in existing()) || existing().visitStatus == 'open')
+            && incoming().status == 'valid'
+            && incoming().visitStatus in ['closed', 'auto_closed']
+            && incoming().checkOutAt == request.time
+            && isValidDateStr(incoming().checkOutDate)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'visitStatus', 'checkOutAt', 'checkOutDate',
+              'checkOutMethod', 'checkOutBy', 'checkOutByName'
+            ])
+            && (
+              isAdminOrStaff()
+              || (
+                isActiveUser()
+                && existing().memberId == request.auth.uid
+                && incoming().visitStatus == 'closed'
+                && incoming().checkOutMethod == 'qr'
+                && incoming().checkOutBy == request.auth.uid
+                && getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.status == 'closed'
+                && matchesActiveAttendanceCode(getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.lastQrCode)
+              )
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 15b. Daily & Monthly Attendance Summaries (Admin/Staff read; atomically updated in check-in/out batches)
+    match /attendanceDaily/{dateKey} {
+      allow get: if isSignedIn() && isValidDateStr(dateKey) && isAdminOrStaff();
+      allow list: if isAdminOrStaff();
+      allow create, update: if isSignedIn()
+        && isValidDateStr(dateKey)
+        && isValidAttendanceSummaryRollup(incoming(), dateKey)
+        && (
+          isAdminOrStaff()
+          || (
+            isActiveUser()
+            && getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.updatedAt == request.time
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /attendanceMonthly/{monthKey} {
+      allow get: if isSignedIn() && monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$') && isAdminOrStaff();
+      allow list: if isAdminOrStaff();
+      allow create, update: if isSignedIn()
+        && monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$')
+        && isValidAttendanceSummaryRollup(incoming(), monthKey)
+        && (
+          isAdminOrStaff()
+          || (
+            isActiveUser()
+            && getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.updatedAt == request.time
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 15c. Immutable Append-Only Attendance Correction Records (Never edit/delete originals or corrections)
+    match /attendanceCorrections/{correctionId} {
+      allow get: if isSignedIn() && isValidId(correctionId) && isAdminOrStaff();
+      allow list: if isAdminOrStaff();
+      allow create: if isSignedIn()
+        && isValidId(correctionId)
+        && isAdminOrStaff()
+        && isValidAttendanceCorrection(incoming(), correctionId)
+        && exists(/databases/$(database)/documents/attendance/$(incoming().attendanceId));
+      allow update, delete: if false;
+    }
+
+    // 16. Coach Workout Plans & Instructions (Admin & Assigned Coach write; Trainee reads own)
+    match /workoutPlans/{planId} {
+      allow get: if isSignedIn()
+        && isValidId(planId)
+        && isActiveUser()
+        && (
+          isAdminOrStaff()
+          || (isCoach() && existing().coachId == request.auth.uid)
+          || existing().memberId == request.auth.uid
+        );
+      allow list: if isActiveUser()
+        && (
+          isAdminOrStaff()
+          || (isCoach() && resource.data.coachId == request.auth.uid)
+          || resource.data.memberId == request.auth.uid
+        );
+      allow create: if isSignedIn()
+        && isValidId(planId)
+        && isValidWorkoutPlan(incoming(), planId)
+        && exists(/databases/$(database)/documents/members/$(incoming().memberId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && (
+          isAdmin()
+          || (
+            isCoach()
+            && incoming().coachId == request.auth.uid
+            && get(/databases/$(database)/documents/members/$(incoming().memberId)).data.assignedCoachId == request.auth.uid
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(planId)
+        && isValidWorkoutPlan(incoming(), planId)
+        && incoming().id == existing().id
+        && incoming().memberId == existing().memberId
+        && incoming().coachId == existing().coachId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isCoach()
+            && existing().coachId == request.auth.uid
+            && get(/databases/$(database)/documents/members/$(existing().memberId)).data.assignedCoachId == request.auth.uid
+          )
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'goal', 'scheduleSummary', 'instructions', 'dietNotes', 'exercises', 'active', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 16b. Daily Workout Exercise Completions (Trainee toggles own checkmarks per day; Coach/Admin read)
+    match /workoutCompletions/{completionId} {
+      allow get: if isSignedIn()
+        && isValidId(completionId)
+        && isActiveUser()
+        && (
+          isAdminOrStaff()
+          || existing().memberId == request.auth.uid
+          || (
+            isCoach()
+            && exists(/databases/$(database)/documents/members/$(existing().memberId))
+            && get(/databases/$(database)/documents/members/$(existing().memberId)).data.assignedCoachId == request.auth.uid
+          )
+        );
+      allow list: if isActiveUser()
+        && (
+          isAdminOrStaff()
+          || resource.data.memberId == request.auth.uid
+          || (
+            isCoach()
+            && exists(/databases/$(database)/documents/members/$(resource.data.memberId))
+            && get(/databases/$(database)/documents/members/$(resource.data.memberId)).data.assignedCoachId == request.auth.uid
+          )
+        );
+      allow create: if isSignedIn()
+        && isValidId(completionId)
+        && isActiveUser()
+        && isValidWorkoutCompletion(incoming(), completionId)
+        && incoming().memberId == request.auth.uid
+        && exists(/databases/$(database)/documents/workoutPlans/$(incoming().planId))
+        && get(/databases/$(database)/documents/workoutPlans/$(incoming().planId)).data.memberId == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(completionId)
+        && isActiveUser()
+        && isValidWorkoutCompletion(incoming(), completionId)
+        && existing().memberId == request.auth.uid
+        && incoming().memberId == existing().memberId
+        && incoming().planId == existing().planId
+        && incoming().dateKey == existing().dateKey;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Phase 5 Exercise Library, Opt-In Leaderboard & Live Gym Crowd
+    // =========================================================================
+
+    // 17. Exercise Library with Video Links (Admin & Coach manage; all active users read active items)
+    match /exercises/{exerciseId} {
+      allow get: if isSignedIn()
+        && isValidId(exerciseId)
+        && isActiveUser()
+        && (isAdminOrStaff() || isCoach() || existing().active == true);
+      allow list: if isActiveUser()
+        && (isAdminOrStaff() || isCoach() || resource.data.active == true);
+      allow create: if isSignedIn()
+        && isValidId(exerciseId)
+        && isValidExercise(incoming(), exerciseId)
+        && (isAdmin() || isCoach())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(exerciseId)
+        && isValidExercise(incoming(), exerciseId)
+        && (isAdmin() || isCoach())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdByName == existing().createdByName
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'titleLower', 'muscleGroup', 'sportId', 'sportName',
+          'difficulty', 'equipment', 'setsReps', 'videoUrl', 'thumbnailUrl',
+          'instructions', 'tips', 'active', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 18. Opt-In Monthly Leaderboard & Streaks (PII-isolated; only optedIn == true visible to peers)
+    match /leaderboardEntries/{memberId} {
+      allow get: if isSignedIn()
+        && isValidId(memberId)
+        && isActiveUser()
+        && (
+          isAdminOrStaff()
+          || isCoach()
+          || existing().optedIn == true
+          || memberId == request.auth.uid
+        );
+      allow list: if isActiveUser()
+        && (
+          isAdminOrStaff()
+          || isCoach()
+          || resource.data.optedIn == true
+          || resource.data.memberId == request.auth.uid
+        );
+      allow create, update: if isSignedIn()
+        && isValidId(memberId)
+        && isValidLeaderboardEntry(incoming(), memberId)
+        && (
+          isAdminOrStaff()
+          || (
+            isActiveUser()
+            && memberId == request.auth.uid
+            && (
+              !exists(/databases/$(database)/documents/members/$(memberId))
+              || incoming().totalCheckIns <= get(/databases/$(database)/documents/members/$(memberId)).data.attendanceCount + 1
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 19. Live Gym Crowd Summary (Single doc readable by ALL active users; never exposes attendance PII)
+    match /summary/gymCrowd {
+      allow get: if isActiveUser();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidGymCrowd(incoming())
+        && (
+          isAdminOrStaff()
+          || (
+            isActiveUser()
+            && incoming().capacity == 60
+            && incoming().todayTotalCheckIns <= 1
+            && incoming().activeHourCount <= 1
+            && incoming().prevHourCount == 0
+            && incoming().manualOverrideCount == -1
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidGymCrowd(incoming())
+        && (
+          isAdminOrStaff()
+          || (
+            isActiveUser()
+            && incoming().capacity == existing().capacity
+            && incoming().manualOverrideCount == existing().manualOverrideCount
+            && incoming().todayTotalCheckIns <= existing().todayTotalCheckIns + 1
+            && incoming().activeHourCount <= existing().activeHourCount + 1
+          )
+        );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Phase 3 Extended Finance Collections (Categories, Settings, Receipts,
+    // Installments, Payroll Runs/Items & Advances)
+    // =========================================================================
+
+    // 20. Finance Settings (Admin manages; Admin & Staff read limits & receipt prefix)
+    match /system/financeSettings {
+      allow get: if isAdminOrStaff();
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && isAdmin()
+        && isValidFinanceSettings(incoming());
+      allow delete: if false;
+    }
+
+    // 21. Managed Income Categories (Admin manages; Active users read active; Archive-only)
+    match /incomeCategories/{categoryId} {
+      allow get: if isSignedIn()
+        && isValidId(categoryId)
+        && isActiveUser()
+        && (isAdminOrStaff() || existing().active == true);
+      allow list: if isActiveUser()
+        && (isAdminOrStaff() || resource.data.active == true);
+      allow create: if isSignedIn()
+        && isValidId(categoryId)
+        && isValidIncomeCategory(incoming(), categoryId)
+        && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(categoryId)
+        && isValidIncomeCategory(incoming(), categoryId)
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'nameLower', 'code', 'description', 'defaultAmountEgp',
+          'active', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 22. Managed Expense Categories + Monthly Recurring Templates (Admin manages; Admin & Staff read)
+    match /expenseCategories/{categoryId} {
+      allow get: if isSignedIn() && isValidId(categoryId) && isAdminOrStaff();
+      allow list: if isAdminOrStaff();
+      allow create: if isSignedIn()
+        && isValidId(categoryId)
+        && isValidExpenseCategory(incoming(), categoryId)
+        && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(categoryId)
+        && isValidExpenseCategory(incoming(), categoryId)
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'nameLower', 'code', 'description', 'isRecurring',
+          'recurringAmountEgp', 'recurringDayOfMonth', 'defaultVendor',
+          'active', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 23. Sequential Yearly Receipt Counters (Strict monotonic +1 per transaction; Never delete)
+    match /receiptCounters/{yearKey} {
+      allow get: if isAdminOrStaff() && yearKey is string && yearKey.matches('^[0-9]{4}$');
+      allow list: if false;
+      allow create: if isSignedIn()
+        && yearKey is string && yearKey.matches('^[0-9]{4}$')
+        && isAdminOrStaff()
+        && isValidReceiptCounter(incoming(), yearKey)
+        && incoming().lastNumber == 1;
+      allow update: if isSignedIn()
+        && yearKey is string && yearKey.matches('^[0-9]{4}$')
+        && isAdminOrStaff()
+        && isValidReceiptCounter(incoming(), yearKey)
+        && incoming().lastNumber == existing().lastNumber + 1;
+      allow delete: if false;
+    }
+
+    // 24. Subscription Installment Schedules (Admin & Staff manage; Trainee reads own)
+    match /installments/{installmentId} {
+      allow get: if isSignedIn()
+        && isValidId(installmentId)
+        && isActiveUser()
+        && (isAdminOrStaff() || existing().memberId == request.auth.uid);
+      allow list: if isActiveUser()
+        && (isAdminOrStaff() || resource.data.memberId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(installmentId)
+        && isValidInstallment(incoming(), installmentId)
+        && isAdminOrStaff()
+        && exists(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(installmentId)
+        && isValidInstallment(incoming(), installmentId)
+        && isAdminOrStaff()
+        && incoming().id == existing().id
+        && incoming().subscriptionId == existing().subscriptionId
+        && incoming().memberId == existing().memberId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'dueDate', 'amountEgp', 'paidAmountEgp', 'status', 'paymentId', 'notes', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 25. Monthly Payroll Runs (STRICTLY ADMIN-ONLY)
+    match /payrollRuns/{runId} {
+      allow get: if isSignedIn() && isValidMonthKey(runId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidMonthKey(runId)
+        && isValidPayrollRun(incoming(), runId)
+        && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidMonthKey(runId)
+        && isValidPayrollRun(incoming(), runId)
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'totalNetEgp', 'totalPaidEgp', 'itemsCount', 'notes', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 26. Per-Person Payroll Statements (Admin full; Coach reads OWN ONLY; Staff DENIED)
+    match /payrollItems/{itemId} {
+      allow get: if isSignedIn()
+        && isValidId(itemId)
+        && (isAdmin() || (isCoach() && existing().employeeUid == request.auth.uid));
+      allow list: if isAdmin() || (isCoach() && resource.data.employeeUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(itemId)
+        && isValidPayrollItem(incoming(), itemId)
+        && isAdmin()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(itemId)
+        && isValidPayrollItem(incoming(), itemId)
+        && isAdmin()
+        && existing().status != 'voided'
+        && (
+          (existing().status == 'draft' && incoming().status in ['draft', 'paid', 'voided'])
+          || (existing().status == 'paid' && incoming().status == 'voided')
+        )
+        && incoming().id == existing().id
+        && incoming().runId == existing().runId
+        && incoming().monthKey == existing().monthKey
+        && incoming().employeeUid == existing().employeeUid
+        && incoming().employeeRole == existing().employeeRole
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'salaryType', 'commissionBasis', 'baseAmountEgp', 'commissionUnits', 'commissionRateEgp', 'commissionTotalEgp',
+          'bonusEgp', 'deductionEgp', 'advanceDeductionEgp', 'adjustmentReason',
+          'netAmountEgp', 'status', 'paymentMethod', 'paidDate', 'receiptNumber',
+          'voidReason', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 27. Employee Advances (Admin full; Coach reads OWN ONLY; Staff DENIED)
+    match /advances/{advanceId} {
+      allow get: if isSignedIn()
+        && isValidId(advanceId)
+        && (isAdmin() || (isCoach() && existing().employeeUid == request.auth.uid));
+      allow list: if isAdmin() || (isCoach() && resource.data.employeeUid == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(advanceId)
+        && isValidAdvance(incoming(), advanceId)
+        && isAdmin()
+        && incoming().status == 'active'
+        && incoming().voidReason == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidId(advanceId)
+        && isValidAdvance(incoming(), advanceId)
+        && isAdmin()
+        && existing().status != 'voided'
+        && incoming().id == existing().id
+        && incoming().employeeUid == existing().employeeUid
+        && incoming().employeeRole == existing().employeeRole
+        && incoming().amountEgp == existing().amountEgp
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'remainingEgp', 'monthlyDeductionEgp', 'status', 'voidReason', 'notes', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 28. Delivered Classes / Sessions Log (Phase 3 manual + Phase 4 Attendance hook; Admin-only Void; Coach reads own)
+    match /deliveredClasses/{entryId} {
+      allow get: if isSignedIn()
+        && isValidId(entryId)
+        && (isAdminOrStaff() || (isCoach() && existing().coachId == request.auth.uid));
+      allow list: if isAdminOrStaff() || (isCoach() && resource.data.coachId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(entryId)
+        && isValidDeliveredClass(incoming(), entryId)
+        && incoming().status == 'completed'
+        && incoming().voidReason == ''
+        && incoming().voidedAt == null
+        && incoming().voidedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && (
+          // Path A: Attendance-verified held class (Coach checked in on sessionDate + owns class; deterministic ID prevents double credit)
+          (
+            incoming().source == 'attendance'
+            && (isAdminOrStaff() || (isCoach() && incoming().coachId == request.auth.uid))
+            && incoming().attendanceId != ''
+            && exists(/databases/$(database)/documents/attendance/$(incoming().attendanceId))
+            && get(/databases/$(database)/documents/attendance/$(incoming().attendanceId)).data.memberId == incoming().coachId
+            && get(/databases/$(database)/documents/attendance/$(incoming().attendanceId)).data.status == 'valid'
+            && get(/databases/$(database)/documents/attendance/$(incoming().attendanceId)).data.checkInDate == incoming().sessionDate
+            && get(/databases/$(database)/documents/attendance/$(incoming().attendanceId)).data.subjectRole == 'coach'
+            && incoming().classId != ''
+            && exists(/databases/$(database)/documents/classes/$(incoming().classId))
+            && get(/databases/$(database)/documents/classes/$(incoming().classId)).data.coachId == incoming().coachId
+            && incoming().sessionsCount == 1
+            && entryId == incoming().sessionDate + '_' + incoming().classId + '_' + incoming().coachId
+          )
+          ||
+          // Path B: Admin/Staff manual payroll session adjustment (requires mandatory reason >= 3 chars)
+          (
+            isAdminOrStaff()
+            && incoming().source == 'manual'
+            && isValidString(incoming().notes, 3, 300)
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(entryId)
+        && isValidDeliveredClass(incoming(), entryId)
+        && isAdmin()
+        && existing().status == 'completed'
+        && incoming().status == 'voided'
+        && isValidString(incoming().voidReason, 3, 300)
+        && incoming().voidedAt == request.time
+        && incoming().voidedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'voidReason', 'voidedAt', 'voidedBy'
         ]);
       allow delete: if false;
     }

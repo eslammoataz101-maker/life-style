@@ -1,56 +1,67 @@
-import React, { useState } from 'react';
-
-const LOGO_SRC = '/src/assets/images/lifestyle_gym_logo_1797268508557.jpg';
+import React from 'react';
+import brandIconSvg from '../assets/images/brand-icon.svg';
+import brandLogoSvg from '../assets/images/brand-logo.svg';
 
 interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
-  showWordmark?: boolean;
+  /** If true, hides the text wordmark below 360px and renders only the icon crest */
+  responsiveCompact?: boolean;
+  /** Render the full square emblem artwork (e.g., splash/login hero) */
+  fullEmblem?: boolean;
 }
 
-export const BrandLogo: React.FC<BrandLogoProps> = ({ size = 'md', showWordmark = true }) => {
-  const [imgFailed, setImgFailed] = useState(false);
+export const BrandLogo: React.FC<BrandLogoProps> = ({
+  size = 'md',
+  responsiveCompact = true,
+  fullEmblem = false,
+}) => {
+  if (fullEmblem) {
+    const emblemSize =
+      size === 'lg' ? 'w-24 h-24 sm:w-28 sm:h-28' : size === 'sm' ? 'w-12 h-12' : 'w-16 h-16';
+    return (
+      <div
+        className={`${emblemSize} rounded-xl overflow-hidden bg-black border border-[#C9A84C]/35 flex items-center justify-center shrink-0`}
+      >
+        <img
+          src={brandLogoSvg}
+          alt="شعار LIFE STYLE GYM"
+          className="w-full h-full object-contain"
+        />
+      </div>
+    );
+  }
 
-  const dims =
-    size === 'sm' ? 'w-9 h-9' : size === 'lg' ? 'w-16 h-16' : 'w-11 h-11';
+  const iconDims =
+    size === 'sm' ? 'w-9 h-9' : size === 'lg' ? 'w-14 h-14' : 'w-10 h-10';
 
   return (
-    <div className="inline-flex items-center gap-3 shrink-0">
+    <div className="inline-flex items-center gap-2.5 shrink-0 min-w-0">
+      {/* Compact icon crest under 360px; full emblem at >= 360px */}
       <div
-        className={`${dims} rounded-lg overflow-hidden bg-black border border-[#C9A84C]/35 flex items-center justify-center shrink-0`}
+        className={`${iconDims} rounded-lg overflow-hidden bg-black border border-[#C9A84C]/40 flex items-center justify-center shrink-0`}
       >
-        {!imgFailed ? (
-          <img
-            src={LOGO_SRC}
-            alt="شعار LIFE STYLE GYM"
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <svg viewBox="0 0 64 64" className="w-full h-full p-1.5" aria-hidden="true">
-            <path
-              d="M14 16 L24 28 L32 12 L40 28 L50 16 L46 44 L32 54 L18 44 Z"
-              fill="none"
-              stroke="#C9A84C"
-              strokeWidth="3.5"
-              strokeLinejoin="round"
-            />
-            <rect x="8" y="30" width="48" height="5" rx="2" fill="#C9A84C" />
-            <path d="M22 40 L32 48 L42 40" fill="none" stroke="#A52A2A" strokeWidth="3.5" />
-          </svg>
-        )}
+        <img
+          src={brandIconSvg}
+          alt="LIFE STYLE GYM"
+          className="w-full h-full object-contain min-[360px]:hidden"
+        />
+        <img
+          src={brandLogoSvg}
+          alt="شعار LIFE STYLE GYM"
+          className="w-full h-full object-contain hidden min-[360px]:block"
+        />
       </div>
-      {showWordmark && (
-        <span
-          dir="ltr"
-          className={`font-extrabold tracking-wide whitespace-nowrap shrink-0 ${
-            size === 'lg' ? 'text-xl' : size === 'sm' ? 'text-sm' : 'text-base'
-          }`}
-        >
-          <span className="text-[#C9A84C]">LIFE STYLE</span>{' '}
-          <span className="text-white">GYM</span>
-        </span>
-      )}
+
+      <span
+        dir="ltr"
+        className={`font-extrabold tracking-wide whitespace-nowrap shrink-0 ${
+          responsiveCompact ? 'hidden min-[360px]:inline' : 'inline'
+        } ${size === 'lg' ? 'text-xl' : size === 'sm' ? 'text-sm' : 'text-base'}`}
+      >
+        <span className="text-white">LIFE</span>{' '}
+        <span className="text-[#A52A2A]">STYLE</span>{' '}
+        <span className="text-[#C9A84C]">GYM</span>
+      </span>
     </div>
   );
 };
