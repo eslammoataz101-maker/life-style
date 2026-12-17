@@ -668,10 +668,15 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
             </section>
           )}
 
-          {/* 2C. Attendance Analytics, Daily Trend, 24h Heat-Map & No-Show Rate */}
+          {/* 2C. Attendance Analytics, Daily/Monthly Trend, 24h Heat-Map & No-Show Rate */}
           {(() => {
             const att = data.attendanceAnalytics;
-            const trendSlice = att.dailyTrend.slice(-14);
+            const useMonthlyAttChart = Boolean(
+              (preset === 'year' || att.dailyTrend.length > 45) && att.monthlyTrend.length > 0
+            );
+            const trendSlice = useMonthlyAttChart
+              ? att.monthlyTrend.slice(-12)
+              : att.dailyTrend.slice(-14);
             const maxDailyAtt = Math.max(1, ...trendSlice.map((d) => d.totalCheckIns));
             return (
               <section className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 sm:p-6 space-y-5">
@@ -683,7 +688,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
                     </h2>
                   </div>
                   <span className="text-[11px] font-semibold text-zinc-400">
-                    من ملخصات الحضور اليومية والحجوزات
+                    من ملخصات الحضور اليومية والشهرية والحجوزات
                   </span>
                 </div>
 
@@ -744,15 +749,19 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-1">
-                  {/* Daily Attendance Trend Bar Chart (SVG) */}
+                  {/* Daily or Monthly Attendance Trend Bar Chart (SVG) */}
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-xs font-bold text-zinc-300 inline-flex items-center gap-1.5">
                         <TrendingUp className="w-3.5 h-3.5 text-[#C9A84C]" />
-                        <span>الاتجاه اليومي للحضور</span>
+                        <span>
+                          {useMonthlyAttChart ? 'الاتجاه الشهري للحضور' : 'الاتجاه اليومي للحضور'}
+                        </span>
                       </h3>
                       <span className="text-[11px] text-zinc-500 tabular-nums">
-                        آخر {trendSlice.length} يوم
+                        {useMonthlyAttChart
+                          ? `آخر ${trendSlice.length} شهر`
+                          : `آخر ${trendSlice.length} يوم`}
                       </span>
                     </div>
 
@@ -766,7 +775,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
                           viewBox="0 0 420 130"
                           className="w-full h-36 overflow-visible"
                           role="img"
-                          aria-label="رسم بياني لاتجاه الحضور اليومي"
+                          aria-label="رسم بياني لاتجاه الحضور"
                         >
                           {trendSlice.map((pt, idx, arr) => {
                             const slotW = 420 / Math.max(1, arr.length);
@@ -797,7 +806,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
                                   fontSize="9"
                                   fill="#71717a"
                                 >
-                                  {pt.periodKey.slice(5)}
+                                  {useMonthlyAttChart ? pt.periodKey.slice(2) : pt.periodKey.slice(5)}
                                 </text>
                               </g>
                             );

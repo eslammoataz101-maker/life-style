@@ -197,6 +197,19 @@ export async function exportReportsToExcel(
     }))
   );
 
+  if (data.attendanceAnalytics.monthlyTrend.length > 0) {
+    addRtlSheet(
+      'ملخص الحضور الشهري',
+      data.attendanceAnalytics.monthlyTrend.map((pt) => ({
+        الشهر: pt.periodKey,
+        'تسجيلات الحضور': pt.totalCheckIns,
+        'تسجيلات الانصراف': pt.totalCheckOuts,
+        'إغلاق تلقائي': pt.autoClosedCount,
+        'سجلات ملغاة': pt.voidedCount,
+      }))
+    );
+  }
+
   addRtlSheet(
     'ساعات الذروة للحضور',
     data.attendanceAnalytics.hourHeatMap.map((h) => ({

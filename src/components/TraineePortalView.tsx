@@ -166,7 +166,7 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
   }, [data?.upcomingBookings, todayKey]);
 
   const badgesStats = useMemo(() => {
-    if (!data) return { earnedCount: 0, totalCount: 13 };
+    if (!data) return { earnedCount: 0, totalCount: 14 };
     const badges = computeMemberBadges(
       data.attendanceHistory,
       data.streak,
@@ -174,7 +174,7 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
     );
     return {
       earnedCount: badges.filter((b) => b.earned).length,
-      totalCount: badges.length || 13,
+      totalCount: badges.length || 14,
     };
   }, [data, member?.attendanceCount]);
 

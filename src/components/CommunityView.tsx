@@ -258,7 +258,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ currentUser }) => 
           }`}
         >
           <Award className="w-4 h-4" />
-          <span>شاراتي وإنجازاتي ({earnedBadgesCount}/{badges.length || 13})</span>
+          <span>شاراتي وإنجازاتي ({earnedBadgesCount}/{badges.length || 14})</span>
         </button>
       </div>
 
@@ -283,7 +283,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ currentUser }) => 
                   )}
                 </div>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  يظهر فقط الاسم والصورة الشخصية وعدد أيام الحضور وسلسلة الالتزام والشارات — لا يتم عرض رقم هاتفك أو بيانات اشتراكك أبداً.
+                  يظهر فقط الاسم الأول أو اللقب والصورة الشخصية وعدد أيام الحضور وسلسلة الالتزام والشارات — لا يتم عرض اسمك الكامل أو رقم هاتفك أو بيانات اشتراكك أبداً.
                 </p>
               </div>
             </div>

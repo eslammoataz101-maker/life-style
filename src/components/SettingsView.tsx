@@ -4,6 +4,10 @@ import {
   CheckCircle2,
   Clock,
   Crosshair,
+  DatabaseBackup,
+  Download,
+  FileSpreadsheet,
+  FileText,
   Loader2,
   MapPin,
   MessageSquare,
@@ -15,6 +19,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { updateSystemSettings } from '../services/authService';
+import {
+  exportFullBackupExcel,
+  exportFullBackupJson,
+  rebuildAllSummariesAdminOnly,
+} from '../services/backupService';
 import {
   resolveSystemSettings,
   SYSTEM_SETTINGS_DEFAULTS,
@@ -82,6 +91,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+
+  // 5. Admin Backup & Summary Rebuild State
+  const [backupBusy, setBackupBusy] = useState<'json' | 'excel' | 'rebuild' | null>(null);
+  const [backupProgress, setBackupProgress] = useState<{ label: string; pct: number } | null>(null);
+  const [backupNotice, setBackupNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+  const [confirmRebuild, setConfirmRebuild] = useState(false);
 
   useEffect(() => {
     if (!settings) return;
@@ -841,6 +858,224 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
           </button>
         </div>
       </form>
+
+      {/* 5. Admin-only Full Backup & All-Summaries Maintenance (outside form) */}
+      {adminProfile.role === 'admin' && (
+        <section className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-900 pb-3">
+            <div className="flex items-start gap-2.5">
+              <DatabaseBackup className="w-5 h-5 text-[#C9A84C] shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-base font-extrabold text-[#C9A84C]">
+                  5. النسخ الاحتياطي الشامل وإعادة بناء الملخصات
+                </h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  تصدير نسخة احتياطية كاملة (JSON أو Excel) وإعادة احتساب ملخصات المالية والحضور والتشغيل من السجلات المصدرية.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {backupNotice && (
+            <div
+              className={`rounded-xl border px-4 py-3 text-xs sm:text-sm flex items-start gap-2.5 ${
+                backupNotice.type === 'ok'
+                  ? 'border-emerald-800/60 bg-emerald-950/30 text-emerald-200'
+                  : 'border-[#A52A2A]/60 bg-[#A52A2A]/15 text-[#f4b4b4]'
+              }`}
+            >
+              {backupNotice.type === 'ok' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#e05252]" />
+              )}
+              <span>{backupNotice.text}</span>
+            </div>
+          )}
+
+          {backupProgress && (
+            <div className="rounded-xl border border-[#C9A84C]/35 bg-black p-3.5 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-white">{backupProgress.label}</span>
+                <span className="font-extrabold text-[#C9A84C] tabular-nums">
+                  {backupProgress.pct}%
+                </span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-zinc-900">
+                <div
+                  className="h-full rounded-full bg-[#C9A84C] transition-all duration-300"
+                  style={{ width: `${backupProgress.pct}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <button
+              type="button"
+              disabled={backupBusy !== null}
+              onClick={async () => {
+                setBackupNotice(null);
+                setBackupBusy('json');
+                setBackupProgress({ label: 'بدء تجهيز نسخة JSON...', pct: 5 });
+                try {
+                  const res = await exportFullBackupJson(adminProfile, (label, pct) =>
+                    setBackupProgress({ label, pct })
+                  );
+                  setBackupNotice({
+                    type: 'ok',
+                    text: `تم تنزيل النسخة الاحتياطية (${res.fileName}) — إجمالي ${res.totalRecords} سجل، مع توثيق العملية في سجل المراجعة.`,
+                  });
+                } catch (err) {
+                  setBackupNotice({
+                    type: 'err',
+                    text:
+                      err instanceof Error
+                        ? err.message
+                        : 'تعذر تصدير النسخة الاحتياطية (JSON).',
+                  });
+                } finally {
+                  setBackupBusy(null);
+                  setTimeout(() => setBackupProgress(null), 2000);
+                }
+              }}
+              className="min-h-[52px] rounded-xl border border-zinc-800 bg-black px-4 py-3 text-right hover:border-[#C9A84C] disabled:opacity-50 flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div>
+                <p className="text-xs sm:text-sm font-extrabold text-white">
+                  تصدير نسخة كاملة JSON
+                </p>
+                <p className="text-[11px] text-zinc-400">أرشفة شاملة لكل المجموعات والوثائق</p>
+              </div>
+              {backupBusy === 'json' ? (
+                <Loader2 className="w-5 h-5 text-[#C9A84C] animate-spin shrink-0" />
+              ) : (
+                <FileText className="w-5 h-5 text-[#C9A84C] shrink-0" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={backupBusy !== null}
+              onClick={async () => {
+                setBackupNotice(null);
+                setBackupBusy('excel');
+                setBackupProgress({ label: 'بدء تجهيز مصنف Excel الشامل...', pct: 5 });
+                try {
+                  const res = await exportFullBackupExcel(adminProfile, (label, pct) =>
+                    setBackupProgress({ label, pct })
+                  );
+                  setBackupNotice({
+                    type: 'ok',
+                    text: `تم تنزيل مصنف النسخة الاحتياطية (${res.fileName}) — إجمالي ${res.totalRecords} سجل عبر أوراق منظمة.`,
+                  });
+                } catch (err) {
+                  setBackupNotice({
+                    type: 'err',
+                    text:
+                      err instanceof Error
+                        ? err.message
+                        : 'تعذر تصدير النسخة الاحتياطية (Excel).',
+                  });
+                } finally {
+                  setBackupBusy(null);
+                  setTimeout(() => setBackupProgress(null), 2000);
+                }
+              }}
+              className="min-h-[52px] rounded-xl border border-emerald-800/60 bg-emerald-950/20 px-4 py-3 text-right hover:border-emerald-500 disabled:opacity-50 flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div>
+                <p className="text-xs sm:text-sm font-extrabold text-emerald-200">
+                  تصدير نسخة كاملة Excel
+                </p>
+                <p className="text-[11px] text-zinc-400">أوراق عربية RTL لجميع سجلات النادي</p>
+              </div>
+              {backupBusy === 'excel' ? (
+                <Loader2 className="w-5 h-5 text-emerald-400 animate-spin shrink-0" />
+              ) : (
+                <FileSpreadsheet className="w-5 h-5 text-emerald-400 shrink-0" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={backupBusy !== null}
+              onClick={() => setConfirmRebuild(true)}
+              className="min-h-[52px] rounded-xl border border-[#C9A84C]/40 bg-[#C9A84C]/10 px-4 py-3 text-right hover:bg-[#C9A84C]/20 disabled:opacity-50 flex items-center justify-between gap-3 cursor-pointer"
+            >
+              <div>
+                <p className="text-xs sm:text-sm font-extrabold text-[#C9A84C]">
+                  إعادة بناء جميع الملخصات
+                </p>
+                <p className="text-[11px] text-zinc-300">
+                  المالية + الحضور اليومي/الشهري + الازدحام والتشغيل
+                </p>
+              </div>
+              {backupBusy === 'rebuild' ? (
+                <Loader2 className="w-5 h-5 text-[#C9A84C] animate-spin shrink-0" />
+              ) : (
+                <Download className="w-5 h-5 text-[#C9A84C] shrink-0" />
+              )}
+            </button>
+          </div>
+
+          {confirmRebuild && (
+            <div className="rounded-xl border border-[#C9A84C]/50 bg-black p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-xs sm:text-sm font-extrabold text-white">
+                  تأكيد إعادة بناء جميع ملخصات المالية والحضور والتشغيل من الصفر؟
+                </p>
+                <p className="text-[11px] text-zinc-400">
+                  سيتم مسح الفجوات وإعادة حساب التقارير اليومية والشهرية ومؤشر الازدحام من السجلات المصدرية وتوثيق العملية في سجل المراجعة.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmRebuild(false)}
+                  className="min-h-[40px] px-3.5 rounded-lg border border-zinc-800 text-xs font-bold text-zinc-300 hover:text-white cursor-pointer"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="button"
+                  disabled={backupBusy !== null}
+                  onClick={async () => {
+                    setConfirmRebuild(false);
+                    setBackupNotice(null);
+                    setBackupBusy('rebuild');
+                    setBackupProgress({ label: 'بدء إعادة بناء الملخصات الشاملة...', pct: 5 });
+                    try {
+                      const res = await rebuildAllSummariesAdminOnly(
+                        adminProfile,
+                        (label, pct) => setBackupProgress({ label, pct })
+                      );
+                      setBackupNotice({
+                        type: 'ok',
+                        text: `اكتملت إعادة البناء الشاملة بنجاح: المالية (${res.finance.paymentsScanned} دفعة، ${res.finance.expensesScanned} مصروف) والحضور (${res.attendance.attendanceScanned} سجل حضور، ${res.attendance.dailyDocsUpdated} يوم، ${res.attendance.monthlyDocsUpdated} شهر).`,
+                      });
+                    } catch (err) {
+                      setBackupNotice({
+                        type: 'err',
+                        text:
+                          err instanceof Error
+                            ? err.message
+                            : 'تعذر إعادة بناء الملخصات الشاملة.',
+                      });
+                    } finally {
+                      setBackupBusy(null);
+                      setTimeout(() => setBackupProgress(null), 2000);
+                    }
+                  }}
+                  className="min-h-[40px] px-4 rounded-lg bg-[#C9A84C] text-black text-xs font-extrabold hover:bg-[#d8ba63] cursor-pointer"
+                >
+                  تأكيد وإعادة البناء
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
     </div>
   );
 };

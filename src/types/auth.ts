@@ -72,7 +72,9 @@ export type AuditAction =
   | 'ADVANCE_VOIDED'
   | 'CLASS_DELIVERED_LOGGED'
   | 'CLASS_DELIVERED_VOIDED'
-  | 'FINANCE_SUMMARIES_REBUILT';
+  | 'FINANCE_SUMMARIES_REBUILT'
+  | 'ATTENDANCE_SUMMARIES_REBUILT'
+  | 'FULL_BACKUP_EXPORTED';
 
 export interface UserAccount {
   uid: string;
@@ -311,4 +313,6 @@ export const AUDIT_ACTION_LABELS_AR: Record<AuditAction, string> = {
   CLASS_DELIVERED_LOGGED: 'تسجيل حصة تدريبية منفّذة للمدرب',
   CLASS_DELIVERED_VOIDED: 'إلغاء تسجيل حصة تدريبية منفّذة',
   FINANCE_SUMMARIES_REBUILT: 'إعادة بناء الملخصات المالية من السجلات المصدرية',
+  ATTENDANCE_SUMMARIES_REBUILT: 'إعادة بناء ملخصات الحضور والتشغيل من السجلات المصدرية',
+  FULL_BACKUP_EXPORTED: 'تصدير نسخة احتياطية شاملة لبيانات النادي',
 };

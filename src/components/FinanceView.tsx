@@ -27,10 +27,10 @@ import {
 import {
   loadMonthEndChecklistAdminOnly,
   loadProfitLossReport,
-  rebuildFinanceSummariesAdminOnly,
   type MonthEndChecklistStatus,
   type ProfitLossReportData,
 } from '../services/financeService';
+import { rebuildAllSummariesAdminOnly } from '../services/backupService';
 import {
   addDaysToDateKey,
   voidPayment,
@@ -158,17 +158,17 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ currentUser, settings 
     setConfirmRebuildOpen(false);
     setRebuilding(true);
     setError(null);
-    setRebuildProgress({ label: 'بدء إعادة بناء الملخصات المالية...', pct: 5 });
+    setRebuildProgress({ label: 'بدء إعادة بناء الملخصات المالية والحضور...', pct: 5 });
     try {
-      const result = await rebuildFinanceSummariesAdminOnly(currentUser, (label, pct) => {
+      const result = await rebuildAllSummariesAdminOnly(currentUser, (label, pct) => {
         setRebuildProgress({ label, pct });
       });
       showSuccessToast(
-        `تمت إعادة بناء الملخصات المالية بنجاح (${result.paymentsScanned} دفعة، ${result.expensesScanned} مصروف، ${result.dailyDocsUpdated} يوم، ${result.monthlyDocsUpdated} شهر) مع تسجيل العملية في سجل المراجعة.`
+        `تمت إعادة بناء جميع الملخصات بنجاح: المالية (${result.finance.paymentsScanned} دفعة، ${result.finance.expensesScanned} مصروف) والحضور (${result.attendance.attendanceScanned} سجل حضور، ${result.attendance.dailyDocsUpdated} يوم، ${result.attendance.monthlyDocsUpdated} شهر) مع التوثيق في سجل المراجعة.`
       );
       await fetchPnL();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر إعادة بناء الملخصات المالية.');
+      setError(err instanceof Error ? err.message : 'تعذر إعادة بناء الملخصات.');
     } finally {
       setRebuilding(false);
       setTimeout(() => setRebuildProgress(null), 2000);
@@ -465,10 +465,10 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ currentUser, settings 
             <div className="rounded-2xl border border-[#C9A84C]/50 bg-[#0D0D0D] p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
                 <p className="text-sm font-extrabold text-white">
-                  تأكيد إعادة بناء الملخصات المالية من السجلات المصدرية؟
+                  تأكيد إعادة بناء ملخصات المالية والحضور من السجلات المصدرية؟
                 </p>
                 <p className="text-xs text-zinc-400">
-                  سيتم فحص جميع المدفوعات والمصروفات والرواتب والاشتراكات وتحديث وثائق الملخص اليومية والشهرية بدقة مع حفظ قيد في سجل المراجعة.
+                  سيتم فحص جميع المدفوعات والمصروفات والرواتب والاشتراكات وسجلات الحضور وتحديث وثائق الملخص اليومية والشهرية بدقة مع حفظ قيد في سجل المراجعة.
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">

@@ -124,3 +124,8 @@
 72. **P4-32 Coach Archiving Announcement**: Coach A attempts `update` (`active: false`) on `/announcements/ann1` (`PERMISSION_DENIED`; Admin/Staff only).
 73. **P4-33 Hard Deleting Announcement**: Admin attempts `delete` on `/announcements/ann1` (`PERMISSION_DENIED`; archive-only).
 74. **P4-34 Spoofed Notification Sender or Pre-Read Flag**: Staff attempts to create `/notifications/{id}` with `senderUid != request.auth.uid` or `isRead: true` (`PERMISSION_DENIED`).
+
+### Phase 4 Step 8 — Backup Export & Extended Summary Rebuild Adversarial Tests (P4-35 to P4-36)
+75. **P4-35 Staff Logging Full Backup Export**: Staff attempts to write `FULL_BACKUP_EXPORTED` to `/auditLogs/{id}` or read Admin-only financial/payroll collections for backup (`PERMISSION_DENIED`).
+76. **P4-36 Staff Rebuilding Attendance Summaries or Corrupting Monthly Rollup**: Staff attempts to write `ATTENDANCE_SUMMARIES_REBUILT` to `/auditLogs/{id}` or submit negative `totalCheckIns: -5` to `/attendanceMonthly/{monthKey}` (`PERMISSION_DENIED`).
+

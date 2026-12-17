@@ -812,5 +812,35 @@ export const DIRTY_DOZEN_SECURITY_TESTS: SecurityTestCase[] = [
     },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 'P4-35',
+    name: 'Reject staff writing FULL_BACKUP_EXPORTED audit log entry (Admin-only action)',
+    actor: 'staff',
+    operation: 'create',
+    path: '/auditLogs/staffBackupLog',
+    payload: {
+      actorUid: 'staff',
+      actorName: 'Staff User',
+      actorRole: 'staff',
+      action: 'FULL_BACKUP_EXPORTED',
+      targetUid: 'backup',
+      targetLabel: 'full_backup',
+      details: 'محاولة غير مصرح بها لتسجيل تصدير نسخة احتياطية',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 'P4-36',
+    name: 'Reject corrupt negative totalCheckIns on attendanceMonthly rollup',
+    actor: 'admin',
+    operation: 'create',
+    path: '/attendanceMonthly/2026-12',
+    payload: {
+      periodKey: '2026-12',
+      totalCheckIns: -5,
+    },
+    expected: 'PERMISSION_DENIED',
+  },
 ];
+
 

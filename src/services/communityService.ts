@@ -172,6 +172,7 @@ export function computeMemberBadges(
     makeBadge('monthly_8', 'منتظم الشهر', '8 زيارات خلال الشهر الحالي', 'bronze', streak.thisMonthCount, 8, 'زيارة'),
     makeBadge('monthly_15', 'نجم الشهر', '15 زيارة خلال الشهر الحالي', 'silver', streak.thisMonthCount, 15, 'زيارة'),
     makeBadge('monthly_22', 'وحش الصالة', '22 زيارة أو أكثر في شهر واحد', 'gold', streak.thisMonthCount, 22, 'زيارة'),
+    makeBadge('total_10', 'نادي الـ 10', 'الوصول إلى 10 زيارات إجمالية', 'bronze', totalCount, 10, 'زيارة'),
     makeBadge('total_25', 'نادي الـ 25', 'الوصول إلى 25 زيارة إجمالية', 'silver', totalCount, 25, 'زيارة'),
     makeBadge('total_50', 'نادي الـ 50', 'الوصول إلى 50 زيارة إجمالية', 'gold', totalCount, 50, 'زيارة'),
     makeBadge('total_100', 'نادي المئوية', '100 زيارة في LIFE STYLE GYM', 'crimson', totalCount, 100, 'زيارة'),
@@ -424,6 +425,19 @@ export async function updateGymCrowdSettings(
 // 4. Opt-In Monthly Leaderboard (Privacy-First, Zero PII Exposure)
 // ============================================================================
 
+/**
+ * Exposes only first name or username nickname on the opt-in leaderboard
+ * (never full legal name, phone, email, or subscription status).
+ */
+export function getLeaderboardDisplayName(fullName?: string, username?: string): string {
+  const firstToken = (fullName || '').trim().split(/\s+/)[0] || '';
+  if (firstToken.length >= 2) {
+    return firstToken.slice(0, 60);
+  }
+  const nick = (username || fullName || 'بطل').trim();
+  return (nick.length >= 2 ? nick : `${nick}_`).slice(0, 60);
+}
+
 export async function syncOwnLeaderboardEntry(
   user: UserAccount,
   stats: {
@@ -437,7 +451,7 @@ export async function syncOwnLeaderboardEntry(
   const monthKey = getCairoTodayKey().slice(0, 7);
   const payload = {
     memberId: user.uid,
-    displayName: (user.fullName || user.username).trim().slice(0, 100),
+    displayName: getLeaderboardDisplayName(user.fullName, user.username),
     photoUrl: user.photoUrl || '',
     optedIn: Boolean(stats.optedIn),
     monthKey,

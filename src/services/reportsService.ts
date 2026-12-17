@@ -215,6 +215,7 @@ export interface AttendanceAnalyticsBlock {
   manualCheckIns: number;
   avgVisitsPerActiveMember: number;
   dailyTrend: AttendanceDailyTrendPoint[];
+  monthlyTrend: AttendanceDailyTrendPoint[];
   hourHeatMap: HourlyHeatMapCell[];
   peakHour: number | null;
   peakHourCount: number;
@@ -322,6 +323,10 @@ export async function loadReportsDashboard(
   const isAdmin = viewer.role === 'admin';
   const todayKey = getCairoTodayKey();
 
+  const startMonth = startDate.slice(0, 7);
+  const endMonth = endDate.slice(0, 7);
+  const spanDays = Math.max(1, diffDaysUtc(startDate, endDate) + 1);
+
   try {
     // 1. Operational & Attendance Summary queries (allowed for Admin & Staff — zero salary/profit data)
     const [
@@ -332,6 +337,7 @@ export async function loadReportsDashboard(
       coachesSnap,
       classesSnap,
       attDailySnap,
+      attMonthlySnap,
       bookingsSnap,
     ] = await Promise.all([
       getDoc(doc(db, 'summary', 'operations')),
@@ -353,6 +359,14 @@ export async function loadReportsDashboard(
           where('periodKey', '>=', startDate),
           where('periodKey', '<=', endDate),
           limit(400)
+        )
+      ),
+      getDocs(
+        query(
+          collection(db, 'attendanceMonthly'),
+          where('periodKey', '>=', startMonth),
+          where('periodKey', '<=', endMonth),
+          limit(60)
         )
       ),
       getDocs(
@@ -608,10 +622,29 @@ export async function loadReportsDashboard(
       buckets[bucketIdx].bookedSeats += cls.bookedCount;
     }
 
-    // 1b. Attendance Daily Rollup Analytics & Class No-Show Rate
+    // 1b. Attendance Daily & Monthly Rollup Analytics & Class No-Show Rate
     const attDailyDocs = attDailySnap.docs
       .map((d) => d.data() as AttendanceSummaryRollup)
       .sort((a, b) => a.periodKey.localeCompare(b.periodKey));
+    const attMonthlyDocs = attMonthlySnap.docs
+      .map((d) => d.data() as AttendanceSummaryRollup)
+      .sort((a, b) => a.periodKey.localeCompare(b.periodKey));
+
+    const toTrendPoint = (d: AttendanceSummaryRollup): AttendanceDailyTrendPoint => ({
+      periodKey: d.periodKey,
+      totalCheckIns: Math.max(0, d.totalCheckIns ?? 0),
+      totalCheckOuts: Math.max(0, d.totalCheckOuts ?? 0),
+      autoClosedCount: Math.max(0, d.autoClosedCount ?? 0),
+      voidedCount: Math.max(0, d.voidedCount ?? 0),
+    });
+
+    const dailyTrend: AttendanceDailyTrendPoint[] = attDailyDocs.map(toTrendPoint);
+    const monthlyTrend: AttendanceDailyTrendPoint[] = attMonthlyDocs.map(toTrendPoint);
+
+    const kpiRollupSource =
+      (spanDays > 380 || attDailyDocs.length >= 400) && attMonthlyDocs.length > 0
+        ? attMonthlyDocs
+        : attDailyDocs;
 
     const hourSums = Array.from({ length: 24 }, () => 0);
     let totalAttCheckIns = 0;
@@ -622,15 +655,11 @@ export async function loadReportsDashboard(
     let personalQrCheckIns = 0;
     let manualCheckIns = 0;
 
-    const dailyTrend: AttendanceDailyTrendPoint[] = attDailyDocs.map((d) => {
-      const ci = Math.max(0, d.totalCheckIns ?? 0);
-      const co = Math.max(0, d.totalCheckOuts ?? 0);
-      const ac = Math.max(0, d.autoClosedCount ?? 0);
-      const vd = Math.max(0, d.voidedCount ?? 0);
-      totalAttCheckIns += ci;
-      totalAttCheckOuts += co;
-      totalAutoClosed += ac;
-      totalAttVoided += vd;
+    for (const d of kpiRollupSource) {
+      totalAttCheckIns += Math.max(0, d.totalCheckIns ?? 0);
+      totalAttCheckOuts += Math.max(0, d.totalCheckOuts ?? 0);
+      totalAutoClosed += Math.max(0, d.autoClosedCount ?? 0);
+      totalAttVoided += Math.max(0, d.voidedCount ?? 0);
       qrCheckIns += Math.max(0, d.qrCheckIns ?? 0);
       personalQrCheckIns += Math.max(0, d.personalQrCheckIns ?? 0);
       manualCheckIns += Math.max(0, d.manualCheckIns ?? 0);
@@ -643,15 +672,7 @@ export async function loadReportsDashboard(
           }
         });
       }
-
-      return {
-        periodKey: d.periodKey,
-        totalCheckIns: ci,
-        totalCheckOuts: co,
-        autoClosedCount: ac,
-        voidedCount: vd,
-      };
-    });
+    }
 
     const peakHourCount = Math.max(0, ...hourSums);
     const peakHour =
@@ -702,6 +723,7 @@ export async function loadReportsDashboard(
       manualCheckIns,
       avgVisitsPerActiveMember,
       dailyTrend,
+      monthlyTrend,
       hourHeatMap,
       peakHour,
       peakHourCount,
