@@ -39,6 +39,7 @@ import {
   getCairoTodayKey,
   normalizeSearchText,
 } from '../utils/validation';
+import { buildNotificationDocData } from '../utils/notificationHelpers';
 import { allocateReceiptNumber, getFinanceSettings } from './financeConfigService';
 import { getOperationsSummary } from './sportsService';
 
@@ -912,6 +913,42 @@ export async function createOrRenewOrUpgradeSubscription(
     createdAt: now,
   });
 
+  if (input.member.userUid) {
+    if (remainingAmountEgp > 0) {
+      const debtNotifRef = doc(collection(db, 'notifications'));
+      batch.set(
+        debtNotifRef,
+        buildNotificationDocData({
+          id: debtNotifRef.id,
+          recipientUid: input.member.userUid,
+          recipientRole: 'trainee',
+          sender: actor,
+          type: 'debt_due',
+          title: `رصيد متبقٍ على اشتراك "${input.plan.name}"`,
+          body: `تم تفعيل اشتراكك بنجاح. المبلغ المدفوع ${formatEGP(paidAmountEgp)} والمتبقي المستحق ${formatEGP(remainingAmountEgp)}.`,
+          linkTab: 'overview',
+          timestamp: now,
+        })
+      );
+    } else if (computedStatus === 'expiring') {
+      const expNotifRef = doc(collection(db, 'notifications'));
+      batch.set(
+        expNotifRef,
+        buildNotificationDocData({
+          id: expNotifRef.id,
+          recipientUid: input.member.userUid,
+          recipientRole: 'trainee',
+          sender: actor,
+          type: 'subscription_expiring',
+          title: `اشتراكك "${input.plan.name}" قصير المدة`,
+          body: `تم تفعيل اشتراكك وينتهي بتاريخ ${endDate}. راجع تفاصيل اشتراكك من بوابتك.`,
+          linkTab: 'overview',
+          timestamp: now,
+        })
+      );
+    }
+  }
+
   await commitBatchWithSyncState(batch, OperationType.CREATE, `subscriptions/${subRef.id}`);
   return { subscriptionId: subRef.id, receiptNumber };
 }
@@ -1335,6 +1372,30 @@ export async function addPartialPayment(
     createdAt: now,
   });
 
+  if (sub.memberId) {
+    const payNotifRef = doc(collection(db, 'notifications'));
+    batch.set(
+      payNotifRef,
+      buildNotificationDocData({
+        id: payNotifRef.id,
+        recipientUid: sub.memberId,
+        recipientRole: 'trainee',
+        sender: actor,
+        type: nextRemaining > 0 ? 'debt_due' : 'general',
+        title:
+          nextRemaining > 0
+            ? `تم سداد دفعة (${formatEGP(amountEgp)}) — المتبقي ${formatEGP(nextRemaining)}`
+            : `تم سداد كامل اشتراك "${sub.planName}"`,
+        body:
+          nextRemaining > 0
+            ? `إيصال رقم ${receiptNumber}: تم تسجيل دفعة بقيمة ${formatEGP(amountEgp)} لاشتراك "${sub.planName}". الرصيد المتبقي حالياً ${formatEGP(nextRemaining)}.`
+            : `إيصال رقم ${receiptNumber}: تم سداد دفعة بقيمة ${formatEGP(amountEgp)} واكتمل سداد باقة "${sub.planName}" بالكامل.`,
+        linkTab: 'overview',
+        timestamp: now,
+      })
+    );
+  }
+
   await commitBatchWithSyncState(batch, OperationType.CREATE, `payments/${payRef.id}`);
   return receiptNumber;
 }
@@ -1538,6 +1599,34 @@ export async function recordUnifiedPayment(
     details: `${input.kind === 'other' ? `تحصيل إيراد «${categoryName}»` : `تحصيل دفعة (${categoryName})`} بمبلغ ${formatEGP(amountEgp)} (${PAYMENT_METHOD_LABELS_AR[input.method]})${referenceNumber ? ` · مرجع: ${referenceNumber}` : ''}.`,
     createdAt: now,
   });
+
+  if (member && member.userUid) {
+    const nextRemainingAfterPay =
+      sub && sub.remainingAmountEgp > 0
+        ? Math.max(0, roundEgp(sub.remainingAmountEgp - appliedDebtReduction))
+        : 0;
+    const payNotifRef = doc(collection(db, 'notifications'));
+    batch.set(
+      payNotifRef,
+      buildNotificationDocData({
+        id: payNotifRef.id,
+        recipientUid: member.userUid,
+        recipientRole: 'trainee',
+        sender: actor,
+        type: nextRemainingAfterPay > 0 ? 'debt_due' : 'general',
+        title: `إيصال دفع رقم ${receiptNumber} (${formatEGP(amountEgp)})`,
+        body: sub
+          ? `تم تسجيل دفعة بقيمة ${formatEGP(amountEgp)} لاشتراك "${sub.planName}".${
+              nextRemainingAfterPay > 0
+                ? ` المتبقي حالياً ${formatEGP(nextRemainingAfterPay)}.`
+                : ' تم السداد بالكامل.'
+            }`
+          : `تم تسجيل دفعة بقيمة ${formatEGP(amountEgp)} (${categoryName}).`,
+        linkTab: 'overview',
+        timestamp: now,
+      })
+    );
+  }
 
   const { queuedOffline } = await commitBatchWithSyncState(
     batch,

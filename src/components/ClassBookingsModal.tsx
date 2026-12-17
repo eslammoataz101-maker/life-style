@@ -19,6 +19,7 @@ import {
   formatTime12Ar,
   getHoursUntilSessionCairo,
   listBookingsForClassSession,
+  markClassBookingAttendanceByCoachOrStaff,
   promoteWaitlistedBooking,
 } from '../services/scheduleService';
 import type { UserAccount } from '../types/auth';
@@ -48,6 +49,8 @@ export const ClassBookingsModal: React.FC<ClassBookingsModalProps> = ({
   onChanged,
 }) => {
   const isAdminOrStaff = currentUser.role === 'admin' || currentUser.role === 'staff';
+  const isOwningCoach = currentUser.role === 'coach' && gymClass.coachId === currentUser.uid;
+  const canMarkAttendance = isAdminOrStaff || isOwningCoach;
   const isTrainee = currentUser.role === 'trainee';
 
   const [bookings, setBookings] = useState<ClassBooking[]>([]);
@@ -116,25 +119,34 @@ export const ClassBookingsModal: React.FC<ClassBookingsModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const { bookedList, waitlistedList, cancelledList, myActiveBooking } = useMemo(() => {
-    const booked = bookings.filter((b) => b.status === 'booked');
-    const waitlisted = bookings
-      .filter((b) => b.status === 'waitlisted')
-      .sort((a, b) => a.waitlistPosition - b.waitlistPosition);
-    const cancelled = bookings.filter((b) => b.status === 'cancelled');
-    const own = bookings.find(
-      (b) => b.memberId === currentUser.uid && (b.status === 'booked' || b.status === 'waitlisted')
-    );
-    return {
-      bookedList: booked,
-      waitlistedList: waitlisted,
-      cancelledList: cancelled,
-      myActiveBooking: own ?? null,
-    };
-  }, [bookings, currentUser.uid]);
+  const { bookedList, attendedList, noShowList, waitlistedList, cancelledList, myActiveBooking } =
+    useMemo(() => {
+      const booked = bookings.filter((b) => b.status === 'booked');
+      const attended = bookings.filter((b) => b.status === 'attended');
+      const noShow = bookings.filter((b) => b.status === 'no_show');
+      const waitlisted = bookings
+        .filter((b) => b.status === 'waitlisted')
+        .sort((a, b) => a.waitlistPosition - b.waitlistPosition);
+      const cancelled = bookings.filter((b) => b.status === 'cancelled');
+      const own = bookings.find(
+        (b) => b.memberId === currentUser.uid && (b.status === 'booked' || b.status === 'waitlisted')
+      );
+      return {
+        bookedList: booked,
+        attendedList: attended,
+        noShowList: noShow,
+        waitlistedList: waitlisted,
+        cancelledList: cancelled,
+        myActiveBooking: own ?? null,
+      };
+    }, [bookings, currentUser.uid]);
 
-  const liveBookedCount = isAdminOrStaff ? bookedList.length : gymClass.bookedCount;
-  const liveWaitlistCount = isAdminOrStaff ? waitlistedList.length : gymClass.waitlistCount;
+  const liveBookedCount =
+    isAdminOrStaff || isOwningCoach
+      ? bookedList.length + attendedList.length + noShowList.length
+      : gymClass.bookedCount;
+  const liveWaitlistCount =
+    isAdminOrStaff || isOwningCoach ? waitlistedList.length : gymClass.waitlistCount;
   const seatsLeft = Math.max(0, gymClass.capacity - liveBookedCount);
   const hoursUntilStart = getHoursUntilSessionCairo(sessionDate, gymClass.startTime);
   const traineeWithinCancelCutoff =
@@ -233,6 +245,29 @@ export const ClassBookingsModal: React.FC<ClassBookingsModalProps> = ({
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر ترقية الحجز.');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleMarkAttendance = async (
+    booking: ClassBooking,
+    nextStatus: 'attended' | 'no_show'
+  ) => {
+    setError(null);
+    setFeedback(null);
+    setActionBusyId(booking.id);
+    try {
+      await markClassBookingAttendanceByCoachOrStaff(currentUser, gymClass, booking, nextStatus);
+      setFeedback(
+        nextStatus === 'attended'
+          ? `تم تسجيل حضور "${booking.memberName}" في الحصة.`
+          : `تم تسجيل تغيب "${booking.memberName}" عن الحصة.`
+      );
+      await loadBookings();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحديث حالة الحضور.');
     } finally {
       setActionBusyId(null);
     }
@@ -521,21 +556,52 @@ export const ClassBookingsModal: React.FC<ClassBookingsModalProps> = ({
                   </div>
                 ) : (
                   <>
-                    {/* Confirmed List */}
+                    {/* Attended List */}
+                    {attendedList.length > 0 && (
+                      <div className="space-y-2">
+                        <h3 className="text-xs font-bold text-emerald-400">
+                          حضروا الحصة ({attendedList.length})
+                        </h3>
+                        <div className="rounded-xl border border-emerald-500/25 bg-black divide-y divide-zinc-900">
+                          {attendedList.map((b, idx) => (
+                            <div
+                              key={b.id}
+                              className="px-3.5 py-2.5 flex items-center justify-between gap-2"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="text-xs font-bold text-emerald-500 tabular-nums w-5">
+                                  {idx + 1}.
+                                </span>
+                                <span className="text-sm font-semibold text-white truncate">
+                                  {b.memberName}
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-bold text-emerald-400 shrink-0">
+                                حضر ✓
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Confirmed List awaiting check-in / coach roll call */}
                     <div className="space-y-2">
-                      <h3 className="text-xs font-bold text-emerald-400">
-                        الحجوزات المؤكدة ({bookedList.length})
+                      <h3 className="text-xs font-bold text-[#C9A84C]">
+                        الحجوزات المؤكدة بانتظار التحضير ({bookedList.length})
                       </h3>
                       {bookedList.length === 0 ? (
                         <p className="text-xs text-zinc-500 rounded-lg border border-zinc-900 bg-black p-3">
-                          لا توجد حجوزات مؤكدة لهذا الموعد بعد.
+                          {attendedList.length > 0 || noShowList.length > 0
+                            ? 'تم استكمال تحضير جميع الحجوزات المؤكدة لهذا الموعد.'
+                            : 'لا توجد حجوزات مؤكدة لهذا الموعد بعد.'}
                         </p>
                       ) : (
                         <div className="rounded-xl border border-zinc-900 bg-black divide-y divide-zinc-900">
                           {bookedList.map((b, idx) => (
                             <div
                               key={b.id}
-                              className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                              className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <span className="text-xs font-bold text-zinc-500 tabular-nums w-5">
@@ -545,20 +611,62 @@ export const ClassBookingsModal: React.FC<ClassBookingsModalProps> = ({
                                   {b.memberName}
                                 </span>
                               </div>
-                              {isAdminOrStaff && (
-                                <button
-                                  type="button"
-                                  onClick={() => setCancellingBooking(b)}
-                                  className="min-h-[34px] px-2.5 rounded-lg border border-zinc-800 text-[11px] font-semibold text-zinc-400 hover:border-[#A52A2A] hover:text-[#e05252] cursor-pointer shrink-0"
-                                >
-                                  إلغاء
-                                </button>
-                              )}
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                {canMarkAttendance && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={actionBusyId === b.id}
+                                      onClick={() => void handleMarkAttendance(b, 'attended')}
+                                      className="min-h-[34px] px-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50 cursor-pointer"
+                                    >
+                                      حضر ✓
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={actionBusyId === b.id}
+                                      onClick={() => void handleMarkAttendance(b, 'no_show')}
+                                      className="min-h-[34px] px-2.5 rounded-lg bg-[#A52A2A]/15 border border-[#A52A2A]/40 text-[11px] font-bold text-red-300 hover:bg-[#A52A2A]/25 disabled:opacity-50 cursor-pointer"
+                                    >
+                                      تغيب ✕
+                                    </button>
+                                  </>
+                                )}
+                                {isAdminOrStaff && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCancellingBooking(b)}
+                                    className="min-h-[34px] px-2.5 rounded-lg border border-zinc-800 text-[11px] font-semibold text-zinc-400 hover:border-[#A52A2A] hover:text-[#e05252] cursor-pointer"
+                                  >
+                                    إلغاء
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>
                       )}
                     </div>
+
+                    {/* No-show List */}
+                    {noShowList.length > 0 && (
+                      <div className="space-y-1.5">
+                        <h3 className="text-xs font-semibold text-[#e05252]">
+                          لم يحضر / تغيب ({noShowList.length})
+                        </h3>
+                        <div className="rounded-lg border border-[#A52A2A]/30 bg-black/60 divide-y divide-zinc-900">
+                          {noShowList.map((b) => (
+                            <div
+                              key={b.id}
+                              className="px-3 py-2 flex items-center justify-between gap-2 text-xs text-zinc-300"
+                            >
+                              <span>{b.memberName}</span>
+                              <span className="text-[11px] text-[#e05252]">تغيب</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Waitlist */}
                     {waitlistedList.length > 0 && (

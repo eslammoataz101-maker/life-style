@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Banknote,
   BarChart3,
+  Bell,
   CalendarDays,
   Contact,
   CreditCard,
@@ -34,6 +35,7 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import type { Phase1Tab } from './components/RoleOverviewView';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { subscribeMyUnreadNotificationCount } from './services/notificationsService';
 import { ROLE_LABELS_AR } from './types/auth';
 
 // Code-split workspace views for smaller initial JS payload
@@ -42,6 +44,9 @@ const RoleOverviewView = lazy(() =>
 );
 const TraineePortalView = lazy(() =>
   import('./components/TraineePortalView').then((m) => ({ default: m.TraineePortalView }))
+);
+const CoachPortalView = lazy(() =>
+  import('./components/CoachPortalView').then((m) => ({ default: m.CoachPortalView }))
 );
 const AttendanceView = lazy(() =>
   import('./components/AttendanceView').then((m) => ({ default: m.AttendanceView }))
@@ -91,6 +96,9 @@ const SettingsView = lazy(() =>
 const ProfileView = lazy(() =>
   import('./components/ProfileView').then((m) => ({ default: m.ProfileView }))
 );
+const NotificationsView = lazy(() =>
+  import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView }))
+);
 
 interface NavItem {
   id: Phase1Tab;
@@ -123,6 +131,16 @@ const WorkspaceShell: React.FC = () => {
   const [activeTab, setActiveTab] = useState<Phase1Tab>('overview');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [summaryVersion, setSummaryVersion] = useState(0);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+
+  useEffect(() => {
+    if (!userProfile || !userProfile.active || userProfile.mustChangePassword) {
+      setUnreadNotifCount(0);
+      return;
+    }
+    const unsub = subscribeMyUnreadNotificationCount(userProfile, setUnreadNotifCount);
+    return () => unsub();
+  }, [userProfile]);
 
   const navItems: NavItem[] = useMemo(() => {
     if (!userProfile) return [];
@@ -134,7 +152,11 @@ const WorkspaceShell: React.FC = () => {
           : 'الأعضاء';
 
     const items: NavItem[] = [
-      { id: 'overview', label: userProfile.role === 'trainee' ? 'بوابتي' : 'الرئيسية', icon: LayoutDashboard },
+      {
+        id: 'overview',
+        label: userProfile.role === 'trainee' || userProfile.role === 'coach' ? 'بوابتي' : 'الرئيسية',
+        icon: LayoutDashboard,
+      },
       { id: 'attendance', label: 'الحضور', icon: QrCode },
       { id: 'members', label: membersLabel, icon: Contact },
       { id: 'subscriptions', label: 'الاشتراكات', icon: CreditCard },
@@ -153,7 +175,8 @@ const WorkspaceShell: React.FC = () => {
       { id: 'exercises', label: 'التمارين', icon: Video },
       { id: 'community', label: 'التحديات', icon: Trophy },
       { id: 'sports', label: 'الأنشطة', icon: Dumbbell },
-      { id: 'plans', label: 'الباقات', icon: Ticket }
+      { id: 'plans', label: 'الباقات', icon: Ticket },
+      { id: 'notifications', label: 'الإشعارات', icon: Bell }
     );
     if (userProfile.role === 'admin') {
       items.push(
@@ -252,7 +275,16 @@ const WorkspaceShell: React.FC = () => {
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate flex-1 text-right">{item.label}</span>
+                {item.id === 'notifications' && unreadNotifCount > 0 && (
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
+                      active ? 'bg-black/25 text-black' : 'bg-[#A52A2A] text-white'
+                    }`}
+                  >
+                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -306,6 +338,30 @@ const WorkspaceShell: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('notifications');
+                  setMobileMoreOpen(false);
+                }}
+                aria-label={
+                  unreadNotifCount > 0
+                    ? `الإشعارات (${unreadNotifCount} غير مقروء)`
+                    : 'الإشعارات'
+                }
+                className={`relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                  safeTab === 'notifications'
+                    ? 'border-[#C9A84C] bg-[#C9A84C]/15 text-[#C9A84C]'
+                    : 'border-zinc-800 bg-[#0b0b0d] text-zinc-200 hover:border-[#C9A84C] hover:text-[#C9A84C]'
+                }`}
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotifCount > 0 && (
+                  <span className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#A52A2A] text-white text-[10px] font-black flex items-center justify-center tabular-nums">
+                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                  </span>
+                )}
+              </button>
               <PWAInstallButton compact />
               <button
                 type="button"
@@ -325,6 +381,12 @@ const WorkspaceShell: React.FC = () => {
             {safeTab === 'overview' &&
               (userProfile.role === 'trainee' ? (
                 <TraineePortalView
+                  userProfile={userProfile}
+                  settings={settings}
+                  onNavigate={setActiveTab}
+                />
+              ) : userProfile.role === 'coach' ? (
+                <CoachPortalView
                   userProfile={userProfile}
                   settings={settings}
                   onNavigate={setActiveTab}
@@ -394,6 +456,9 @@ const WorkspaceShell: React.FC = () => {
             {safeTab === 'audit' && userProfile.role === 'admin' && <AuditLogView />}
             {safeTab === 'settings' && userProfile.role === 'admin' && (
               <SettingsView adminProfile={userProfile} />
+            )}
+            {safeTab === 'notifications' && (
+              <NotificationsView currentUser={userProfile} onNavigate={setActiveTab} />
             )}
             {safeTab === 'profile' && <ProfileView userProfile={userProfile} />}
           </Suspense>
@@ -493,7 +558,16 @@ const WorkspaceShell: React.FC = () => {
                       }`}
                     >
                       <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{item.label}</span>
+                      <span className="truncate flex-1 text-right">{item.label}</span>
+                      {item.id === 'notifications' && unreadNotifCount > 0 && (
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
+                            active ? 'bg-black/25 text-black' : 'bg-[#A52A2A] text-white'
+                          }`}
+                        >
+                          {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                        </span>
+                      )}
                     </button>
                   );
                 })}

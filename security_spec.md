@@ -114,3 +114,13 @@
 64. **P4-24 Trainee Modifying Coach Workout Plan**: Trainee updates `/workoutPlans/{planId}` directly instead of `/workoutCompletions/{id}` (`PERMISSION_DENIED`).
 65. **P4-25 Cross-Trainee Workout Completion Forgery**: Trainee A writes `/workoutCompletions/{memberB_plan_date}` (`PERMISSION_DENIED`; requires `memberId == request.auth.uid` and owning the referenced `workoutPlans/{planId}`).
 
+### Phase 4 Step 6 — Coach Portal, Plan Templates & Strict Notification Privacy (P4-26 to P4-30)
+66. **P4-26 Reading Another User's Notifications**: Trainee, Coach, Staff, or Admin attempts `get` on `/notifications/{notifForTraineeA}` (`PERMISSION_DENIED`; notifications are readable strictly by `recipientUid == request.auth.uid`).
+67. **P4-27 Coach Messaging Unassigned Trainee**: Coach A creates `/notifications/{id}` with `type: 'coach_message'` targeting `traineeOfCoachB` (`PERMISSION_DENIED`; assignedCoachId must equal `request.auth.uid`).
+68. **P4-28 Coach Spoofing Announcement Notification**: Coach A creates `/notifications/{id}` with `type: 'announcement'` (`PERMISSION_DENIED`; coaches may only create `coach_message`).
+69. **P4-29 Coach Modifying Another Coach's Plan Template**: Coach A updates `/planTemplates/tplOfCoachB` (`PERMISSION_DENIED`; coach ownership required).
+70. **P4-30 Recipient Tampering Notification Content**: Recipient updates `title` or `body` on `/notifications/{id}` instead of marking `isRead: true` (`PERMISSION_DENIED`).
+71. **P4-31 Trainee Creating Announcement**: Trainee A attempts `create` on `/announcements/{id}` (`PERMISSION_DENIED`; Admin/Staff only).
+72. **P4-32 Coach Archiving Announcement**: Coach A attempts `update` (`active: false`) on `/announcements/ann1` (`PERMISSION_DENIED`; Admin/Staff only).
+73. **P4-33 Hard Deleting Announcement**: Admin attempts `delete` on `/announcements/ann1` (`PERMISSION_DENIED`; archive-only).
+74. **P4-34 Spoofed Notification Sender or Pre-Read Flag**: Staff attempts to create `/notifications/{id}` with `senderUid != request.auth.uid` or `isRead: true` (`PERMISSION_DENIED`).

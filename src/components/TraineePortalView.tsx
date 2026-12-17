@@ -41,6 +41,7 @@ import { formatTime12Ar } from '../services/scheduleService';
 import { diffDaysBetweenKeys } from '../services/subscriptionsService';
 import type { PrintableReceiptData } from '../utils/financeExport';
 import { formatEGP, getCairoTodayKey } from '../utils/validation';
+import { AnnouncementsBanner } from './AnnouncementsBanner';
 import { GymCrowdCard } from './GymCrowdCard';
 import { getSubscriptionStatusColor } from './MemberProfileView';
 import { PersonalQrCard } from './PersonalQrCard';
@@ -361,6 +362,13 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
       {/* ================= TAB: HOME ================= */}
       {activeSubTab === 'home' && (
         <div className="space-y-5">
+          {/* Targeted Announcements */}
+          <AnnouncementsBanner
+            currentUser={userProfile}
+            memberSportIds={member?.sportIds}
+            onNavigate={onNavigate}
+          />
+
           {/* Subscription Detailed Summary Card */}
           <div className="rounded-2xl border border-[#C9A84C]/30 bg-[#0D0D0D] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">

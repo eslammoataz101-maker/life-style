@@ -1171,5 +1171,101 @@ export interface DeliveredClassRecord {
   pendingSync?: boolean;
 }
 
+// ============================================================================
+// Phase 4 Step 6 & 7: Reusable Coach Plan Templates & In-App Notifications
+// ============================================================================
 
+export interface PlanTemplate {
+  id: string;
+  coachId: string;
+  coachName: string;
+  title: string;
+  goal: string;
+  scheduleSummary: string;
+  instructions: string;
+  dietNotes: string;
+  exercises: string[];
+  usageCount: number;
+  active: boolean;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+  createdBy: string;
+  pendingSync?: boolean;
+}
+
+export type NotificationType =
+  | 'coach_message'
+  | 'subscription_expiring'
+  | 'debt_due'
+  | 'class_change'
+  | 'announcement'
+  | 'general';
+
+export const NOTIFICATION_TYPE_LABELS_AR: Record<NotificationType, string> = {
+  coach_message: 'رسالة من المدرب',
+  subscription_expiring: 'تنبيه قرب انتهاء الاشتراك',
+  debt_due: 'تذكير بقسط أو رصيد مستحق',
+  class_change: 'تحديث في جدول الحصص',
+  announcement: 'إعلان من إدارة النادي',
+  general: 'إشعار عام',
+};
+
+export const NOTIFICATION_VALIDATION_LIMITS = {
+  titleMin: 2,
+  titleMax: 120,
+  bodyMin: 2,
+  bodyMax: 1000,
+  linkTabMax: 40,
+} as const;
+
+export interface NotificationRecord {
+  id: string;
+  recipientUid: string;
+  recipientRole: 'admin' | 'staff' | 'coach' | 'trainee';
+  senderUid: string;
+  senderName: string;
+  senderRole: 'admin' | 'staff' | 'coach' | 'trainee';
+  type: NotificationType;
+  title: string;
+  body: string;
+  linkTab: string;
+  isRead: boolean;
+  readAt: Timestamp | null;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+  pendingSync?: boolean;
+}
+
+export type AnnouncementAudienceType = 'all' | 'role' | 'sport';
+
+export const ANNOUNCEMENT_AUDIENCE_LABELS_AR: Record<AnnouncementAudienceType, string> = {
+  all: 'الجميع',
+  role: 'حسب الدور الوظيفي',
+  sport: 'حسب النشاط الرياضي',
+};
+
+export const ANNOUNCEMENT_VALIDATION_LIMITS = {
+  titleMin: 2,
+  titleMax: 120,
+  bodyMin: 2,
+  bodyMax: 1000,
+} as const;
+
+export interface AnnouncementRecord {
+  id: string;
+  title: string;
+  body: string;
+  audienceType: AnnouncementAudienceType;
+  targetRole: '' | 'admin' | 'staff' | 'coach' | 'trainee';
+  targetSportId: string;
+  targetSportName: string;
+  expiresAt: string; // YYYY-MM-DD (Africa/Cairo)
+  priority: 'normal' | 'important';
+  active: boolean;
+  createdBy: string;
+  createdByName: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+  pendingSync?: boolean;
+}
 

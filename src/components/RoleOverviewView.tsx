@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Banknote,
   BarChart3,
+  Bell,
   CalendarDays,
   CreditCard,
   Dumbbell,
@@ -18,6 +19,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { getAccountsSummary } from '../services/authService';
+import { AnnouncementsBanner } from './AnnouncementsBanner';
 import { GymCrowdCard } from './GymCrowdCard';
 import {
   ROLE_DESCRIPTIONS_AR,
@@ -40,6 +42,7 @@ export type Phase1Tab =
   | 'community'
   | 'sports'
   | 'plans'
+  | 'notifications'
   | 'users'
   | 'audit'
   | 'settings'
@@ -237,6 +240,14 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => onNavigate('notifications')}
+            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Bell className="w-4 h-4" />
+            <span>الإشعارات والإعلانات</span>
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('profile')}
             className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -245,6 +256,9 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Targeted Announcements Banner */}
+      <AnnouncementsBanner currentUser={userProfile} onNavigate={onNavigate} />
 
       {/* Live Gym Crowd Occupancy Widget */}
       <GymCrowdCard currentUser={userProfile} compact />

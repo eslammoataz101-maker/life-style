@@ -29,6 +29,7 @@ import {
   type SportActivity,
 } from '../types/gym';
 import { getCairoTodayKey, normalizeSearchText } from '../utils/validation';
+import { buildNotificationDocData } from '../utils/notificationHelpers';
 
 // ============================================================================
 // Africa/Cairo Date & Time Helpers (Saturday = 0 .. Friday = 6, DST-safe)
@@ -507,6 +508,72 @@ export async function updateGymClass(
     createdAt: now,
   });
 
+  // Notify upcoming booked/waitlisted trainees & coach of class schedule change
+  try {
+    const todayKey = getCairoTodayKey();
+    const upcomingSnap = await getDocs(
+      query(collection(db, 'bookings'), where('classId', '==', existing.id), limit(80))
+    );
+    const recipientIds = new Set<string>();
+    upcomingSnap.docs.forEach((docSnap) => {
+      const b = docSnap.data() as ClassBooking;
+      if (
+        (b.status === 'booked' || b.status === 'waitlisted') &&
+        b.sessionDate >= todayKey &&
+        b.memberId
+      ) {
+        recipientIds.add(b.memberId);
+      }
+    });
+    const classWasArchived = !clean.active && existing.active;
+    const notifTitle = classWasArchived
+      ? `تم إلغاء / أرشفة حصة "${clean.title}"`
+      : `تحديث موعد حصة "${clean.title}"`;
+    const notifBody = classWasArchived
+      ? `تنبيه: تم إيقاف حصة "${clean.title}" (${WEEKDAY_LABEL_MAP[clean.dayOfWeek]} ${formatTime12Ar(clean.startTime)}) من الجدول.`
+      : `تم تحديث حصة "${clean.title}" لتصبح يوم ${WEEKDAY_LABEL_MAP[clean.dayOfWeek]} من ${formatTime12Ar(clean.startTime)} إلى ${formatTime12Ar(clean.endTime)} في ${clean.room} مع كابتن ${clean.coachName}.`;
+
+    Array.from(recipientIds)
+      .slice(0, 60)
+      .forEach((uid) => {
+        const nRef = doc(collection(db, 'notifications'));
+        batch.set(
+          nRef,
+          buildNotificationDocData({
+            id: nRef.id,
+            recipientUid: uid,
+            recipientRole: 'trainee',
+            sender: actor,
+            type: 'class_change',
+            title: notifTitle,
+            body: notifBody,
+            linkTab: 'schedule',
+            timestamp: now,
+          })
+        );
+      });
+
+    if (clean.coachId && clean.coachId !== actor.uid) {
+      const cRef = doc(collection(db, 'notifications'));
+      batch.set(
+        cRef,
+        buildNotificationDocData({
+          id: cRef.id,
+          recipientUid: clean.coachId,
+          recipientRole: 'coach',
+          sender: actor,
+          type: 'class_change',
+          title: notifTitle,
+          body: notifBody,
+          linkTab: 'schedule',
+          timestamp: now,
+        })
+      );
+    }
+  } catch {
+    // Non-blocking fallback if offline
+  }
+
   return commitBatchWithSyncState(batch, OperationType.UPDATE, `classes/${existing.id}`);
 }
 
@@ -568,6 +635,70 @@ export async function toggleGymClassActive(
       : `تمت أرشفة حصة "${gymClass.title}" من الجدول الأسبوعي.`,
     createdAt: now,
   });
+
+  try {
+    const todayKey = getCairoTodayKey();
+    const upcomingSnap = await getDocs(
+      query(collection(db, 'bookings'), where('classId', '==', gymClass.id), limit(80))
+    );
+    const recipientIds = new Set<string>();
+    upcomingSnap.docs.forEach((docSnap) => {
+      const b = docSnap.data() as ClassBooking;
+      if (
+        (b.status === 'booked' || b.status === 'waitlisted') &&
+        b.sessionDate >= todayKey &&
+        b.memberId
+      ) {
+        recipientIds.add(b.memberId);
+      }
+    });
+    const notifTitle = nextActive
+      ? `تم إعادة تفعيل حصة "${gymClass.title}"`
+      : `تم إيقاف حصة "${gymClass.title}" مؤقتاً`;
+    const notifBody = nextActive
+      ? `حصة "${gymClass.title}" متاحة مجدداً في الجدول يوم ${WEEKDAY_LABEL_MAP[gymClass.dayOfWeek]} الساعة ${formatTime12Ar(gymClass.startTime)}.`
+      : `تنبيه: تم تعليق/أرشفة حصة "${gymClass.title}" يوم ${WEEKDAY_LABEL_MAP[gymClass.dayOfWeek]} الساعة ${formatTime12Ar(gymClass.startTime)}.`;
+
+    Array.from(recipientIds)
+      .slice(0, 60)
+      .forEach((uid) => {
+        const nRef = doc(collection(db, 'notifications'));
+        batch.set(
+          nRef,
+          buildNotificationDocData({
+            id: nRef.id,
+            recipientUid: uid,
+            recipientRole: 'trainee',
+            sender: actor,
+            type: 'class_change',
+            title: notifTitle,
+            body: notifBody,
+            linkTab: 'schedule',
+            timestamp: now,
+          })
+        );
+      });
+
+    if (gymClass.coachId && gymClass.coachId !== actor.uid) {
+      const cRef = doc(collection(db, 'notifications'));
+      batch.set(
+        cRef,
+        buildNotificationDocData({
+          id: cRef.id,
+          recipientUid: gymClass.coachId,
+          recipientRole: 'coach',
+          sender: actor,
+          type: 'class_change',
+          title: notifTitle,
+          body: notifBody,
+          linkTab: 'schedule',
+          timestamp: now,
+        })
+      );
+    }
+  } catch {
+    // Non-blocking fallback
+  }
 
   return commitBatchWithSyncState(batch, OperationType.UPDATE, `classes/${gymClass.id}`);
 }
@@ -901,6 +1032,25 @@ export async function cancelClassBooking(
           }
         });
         nextWaitlist = Math.max(0, freshClass.waitlistCount - 1);
+
+        // Notify promoted trainee of confirmed booking
+        if (promoted.memberId) {
+          const promoNotifRef = doc(collection(db, 'notifications'));
+          batch.set(
+            promoNotifRef,
+            buildNotificationDocData({
+              id: promoNotifRef.id,
+              recipientUid: promoted.memberId,
+              recipientRole: 'trainee',
+              sender: actor,
+              type: 'class_change',
+              title: `تم تأكيد مقعدك في حصة "${freshClass.title}"`,
+              body: `خبر سار! تمت ترقية حجزك من قائمة الانتظار إلى حجز مؤكد لحصة "${freshClass.title}" بتاريخ ${booking.sessionDate} الساعة ${formatTime12Ar(freshClass.startTime)}.`,
+              linkTab: 'schedule',
+              timestamp: now,
+            })
+          );
+        }
       } else {
         nextBooked = Math.max(0, freshClass.bookedCount - 1);
       }
@@ -923,6 +1073,24 @@ export async function cancelClassBooking(
       waitlistCount: nextWaitlist,
       updatedAt: now,
     });
+
+    if (booking.memberId && booking.memberId !== actor.uid) {
+      const cancelNotifRef = doc(collection(db, 'notifications'));
+      batch.set(
+        cancelNotifRef,
+        buildNotificationDocData({
+          id: cancelNotifRef.id,
+          recipientUid: booking.memberId,
+          recipientRole: 'trainee',
+          sender: actor,
+          type: 'class_change',
+          title: `تم إلغاء حجز حصة "${freshClass.title}"`,
+          body: `تم إلغاء حجزك لحصة "${freshClass.title}" بتاريخ ${booking.sessionDate}${cleanReason ? ` (السبب: ${cleanReason})` : ''}.`,
+          linkTab: 'schedule',
+          timestamp: now,
+        })
+      );
+    }
   }
 
   batch.set(doc(collection(db, 'auditLogs')), {
@@ -1011,5 +1179,70 @@ export async function promoteWaitlistedBooking(
     createdAt: now,
   });
 
+  if (booking.memberId) {
+    const promoNotifRef = doc(collection(db, 'notifications'));
+    batch.set(
+      promoNotifRef,
+      buildNotificationDocData({
+        id: promoNotifRef.id,
+        recipientUid: booking.memberId,
+        recipientRole: 'trainee',
+        sender: actor,
+        type: 'class_change',
+        title: `تم تأكيد مقعدك في حصة "${freshClass.title}"`,
+        body: `تمت ترقيتك من قائمة الانتظار إلى حجز مؤكد لحصة "${freshClass.title}" بتاريخ ${booking.sessionDate} الساعة ${formatTime12Ar(freshClass.startTime)}.`,
+        linkTab: 'schedule',
+        timestamp: now,
+      })
+    );
+  }
+
   return commitBatchWithSyncState(batch, OperationType.UPDATE, `bookings/${booking.id}`);
 }
+
+/**
+ * Allows the class Coach (own classes only) or Admin/Staff to mark a 'booked' participant
+ * as 'attended' or 'no_show', logging BOOKING_ATTENDANCE_MARKED.
+ */
+export async function markClassBookingAttendanceByCoachOrStaff(
+  actor: UserAccount,
+  gymClass: GymClass,
+  booking: ClassBooking,
+  nextStatus: 'attended' | 'no_show'
+): Promise<{ queuedOffline: boolean }> {
+  const isAdminOrStaff = actor.role === 'admin' || actor.role === 'staff';
+  const isOwningCoach =
+    actor.role === 'coach' && gymClass.coachId === actor.uid && booking.coachId === actor.uid;
+
+  if (!isAdminOrStaff && !isOwningCoach) {
+    throw new Error('تحديث حضور الحصة متاح لمدرب الحصة أو الإدارة والاستقبال فقط.');
+  }
+  if (booking.status !== 'booked') {
+    throw new Error('يمكن تسجيل الحضور أو التغيب للحجوزات المؤكدة فقط.');
+  }
+
+  const now = serverTimestamp();
+  const batch = writeBatch(db);
+
+  batch.update(doc(db, 'bookings', booking.id), {
+    status: nextStatus,
+    updatedAt: now,
+  });
+
+  batch.set(doc(collection(db, 'auditLogs')), {
+    actorUid: actor.uid,
+    actorName: actor.fullName || actor.username,
+    actorRole: actor.role,
+    action: 'BOOKING_ATTENDANCE_MARKED',
+    targetUid: booking.id,
+    targetLabel: `${booking.memberName} — ${gymClass.title}`,
+    details:
+      nextStatus === 'attended'
+        ? `تسجيل حضور المتدرب "${booking.memberName}" في حصة "${gymClass.title}" (${booking.sessionDate}).`
+        : `تسجيل تغيب المتدرب "${booking.memberName}" عن حصة "${gymClass.title}" (${booking.sessionDate}).`,
+    createdAt: now,
+  });
+
+  return commitBatchWithSyncState(batch, OperationType.UPDATE, `bookings/${booking.id}`);
+}
+

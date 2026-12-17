@@ -161,7 +161,9 @@ service cloud.firestore {
         'ADVANCE_VOIDED',
         'CLASS_DELIVERED_LOGGED',
         'CLASS_DELIVERED_VOIDED',
-        'FINANCE_SUMMARIES_REBUILT'
+        'FINANCE_SUMMARIES_REBUILT',
+        'ANNOUNCEMENT_CREATED',
+        'ANNOUNCEMENT_ARCHIVED'
       ];
     }
 
@@ -202,7 +204,12 @@ service cloud.firestore {
         'ATTENDANCE_VOIDED',
         'CLASS_DELIVERED_LOGGED',
         'RECEPTION_QR_ROTATED',
-        'GYM_CROWD_UPDATED'
+        'GYM_CROWD_UPDATED',
+        'BOOKING_ATTENDANCE_MARKED',
+        'PLAN_TEMPLATE_SAVED',
+        'NOTIFICATION_SENT',
+        'ANNOUNCEMENT_CREATED',
+        'ANNOUNCEMENT_ARCHIVED'
       ];
     }
 
@@ -215,7 +222,10 @@ service cloud.firestore {
         'EXERCISE_CREATED',
         'EXERCISE_UPDATED',
         'EXERCISE_ARCHIVED',
-        'CLASS_DELIVERED_LOGGED'
+        'CLASS_DELIVERED_LOGGED',
+        'BOOKING_ATTENDANCE_MARKED',
+        'PLAN_TEMPLATE_SAVED',
+        'NOTIFICATION_SENT'
       ];
     }
 
@@ -1278,6 +1288,92 @@ service cloud.firestore {
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy);
+    }
+
+    function isValidPlanTemplate(data, templateId) {
+      return data.keys().hasAll([
+          'id', 'coachId', 'coachName', 'title', 'goal', 'scheduleSummary',
+          'instructions', 'dietNotes', 'exercises', 'usageCount', 'active',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'coachId', 'coachName', 'title', 'goal', 'scheduleSummary',
+          'instructions', 'dietNotes', 'exercises', 'usageCount', 'active',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id)
+        && data.id == templateId
+        && isValidId(data.coachId)
+        && isValidString(data.coachName, 2, 100)
+        && isValidString(data.title, 2, 120)
+        && isValidString(data.goal, 0, 160)
+        && isValidString(data.scheduleSummary, 0, 200)
+        && isValidString(data.instructions, 0, 2000)
+        && isValidString(data.dietNotes, 0, 2000)
+        && isValidStringList(data.exercises, 0, 40)
+        && data.usageCount is int && data.usageCount >= 0 && data.usageCount <= 10000
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidNotification(data, notificationId) {
+      return data.keys().hasAll([
+          'id', 'recipientUid', 'recipientRole', 'senderUid', 'senderName',
+          'senderRole', 'type', 'title', 'body', 'linkTab', 'isRead',
+          'readAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'recipientUid', 'recipientRole', 'senderUid', 'senderName',
+          'senderRole', 'type', 'title', 'body', 'linkTab', 'isRead',
+          'readAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == notificationId
+        && isValidId(data.recipientUid)
+        && data.recipientRole in ['admin', 'staff', 'coach', 'trainee']
+        && isValidId(data.senderUid)
+        && isValidString(data.senderName, 1, 100)
+        && data.senderRole in ['admin', 'staff', 'coach', 'trainee']
+        && data.type in ['coach_message', 'subscription_expiring', 'debt_due', 'class_change', 'announcement', 'general']
+        && isValidString(data.title, 2, 120)
+        && isValidString(data.body, 2, 1000)
+        && isValidString(data.linkTab, 0, 40)
+        && data.isRead is bool
+        && (data.readAt == null || data.readAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data, announcementId) {
+      return data.keys().hasAll([
+          'id', 'title', 'body', 'audienceType', 'targetRole',
+          'targetSportId', 'targetSportName', 'expiresAt', 'priority',
+          'active', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'body', 'audienceType', 'targetRole',
+          'targetSportId', 'targetSportName', 'expiresAt', 'priority',
+          'active', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == announcementId
+        && isValidString(data.title, 2, 120)
+        && isValidString(data.body, 2, 1000)
+        && data.audienceType in ['all', 'role', 'sport']
+        && data.targetRole in ['', 'admin', 'staff', 'coach', 'trainee']
+        && (data.audienceType != 'role' || data.targetRole != '')
+        && (data.targetSportId == '' || isValidId(data.targetSportId))
+        && isValidString(data.targetSportName, 0, 80)
+        && (data.audienceType != 'sport' || data.targetSportId != '')
+        && isValidDateStr(data.expiresAt)
+        && data.priority in ['normal', 'important']
+        && data.active is bool
+        && isValidId(data.createdBy)
+        && isValidString(data.createdByName, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidWorkoutCompletion(data, completionId) {
@@ -3315,6 +3411,111 @@ service cloud.firestore {
         && incoming().voidedBy == request.auth.uid
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'voidReason', 'voidedAt', 'voidedBy'
+        ]);
+      allow delete: if false;
+    }
+
+    // 29. Reusable Coach Workout Plan Templates (Coach owns own; Admin full; Staff read; Archive-only)
+    match /planTemplates/{templateId} {
+      allow get: if isSignedIn()
+        && isValidId(templateId)
+        && isActiveUser()
+        && (isAdmin() || isStaff() || (isCoach() && existing().coachId == request.auth.uid));
+      allow list: if isActiveUser()
+        && (isAdmin() || isStaff() || (isCoach() && resource.data.coachId == request.auth.uid));
+      allow create: if isSignedIn()
+        && isValidId(templateId)
+        && isValidPlanTemplate(incoming(), templateId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid
+        && incoming().usageCount == 0
+        && (isAdmin() || (isCoach() && incoming().coachId == request.auth.uid));
+      allow update: if isSignedIn()
+        && isValidId(templateId)
+        && isValidPlanTemplate(incoming(), templateId)
+        && incoming().id == existing().id
+        && incoming().coachId == existing().coachId
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isCoach() && existing().coachId == request.auth.uid))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'goal', 'scheduleSummary', 'instructions', 'dietNotes',
+          'exercises', 'usageCount', 'active', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 30. In-App Notifications (Strictly readable ONLY by recipientUid; Assigned Coach can send coach_message)
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn()
+        && isValidId(notificationId)
+        && isActiveUser()
+        && existing().recipientUid == request.auth.uid;
+      allow list: if isActiveUser()
+        && resource.data.recipientUid == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(notificationId)
+        && isValidNotification(incoming(), notificationId)
+        && incoming().senderUid == request.auth.uid
+        && incoming().isRead == false
+        && incoming().readAt == null
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdminOrStaff() && incoming().senderRole == userDoc(request.auth.uid).data.role)
+          ||
+          (
+            isCoach()
+            && incoming().senderRole == 'coach'
+            && incoming().type == 'coach_message'
+            && incoming().recipientRole == 'trainee'
+            && exists(/databases/$(database)/documents/members/$(incoming().recipientUid))
+            && get(/databases/$(database)/documents/members/$(incoming().recipientUid)).data.assignedCoachId == request.auth.uid
+          )
+        );
+      allow update: if isSignedIn()
+        && isValidId(notificationId)
+        && isValidNotification(incoming(), notificationId)
+        && isActiveUser()
+        && existing().recipientUid == request.auth.uid
+        && incoming().isRead == true
+        && incoming().readAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'isRead', 'readAt', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 31. Targeted Gym Announcements (Admin/Staff create/archive; Active users read active announcements)
+    match /announcements/{announcementId} {
+      allow get: if isSignedIn()
+        && isValidId(announcementId)
+        && isActiveUser()
+        && (isAdminOrStaff() || existing().active == true);
+      allow list: if isActiveUser()
+        && (isAdminOrStaff() || resource.data.active == true);
+      allow create: if isSignedIn()
+        && isValidId(announcementId)
+        && isAdminOrStaff()
+        && isValidAnnouncement(incoming(), announcementId)
+        && incoming().active == true
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(announcementId)
+        && isAdminOrStaff()
+        && isValidAnnouncement(incoming(), announcementId)
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdByName == existing().createdByName
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'active', 'expiresAt', 'priority', 'updatedAt'
         ]);
       allow delete: if false;
     }
