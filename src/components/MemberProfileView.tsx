@@ -55,6 +55,7 @@ import {
   translateFirebaseAuthError,
 } from '../utils/validation';
 import { MemberModal } from './MemberModal';
+import { MemberPointsPanel } from './MemberPointsPanel';
 import { FreezeActionModal } from './SubscriptionActionModals';
 import { SubscriptionModal } from './SubscriptionModal';
 
@@ -1172,6 +1173,16 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({
           </section>
         )}
       </div>
+
+      {/* Member Loyalty Points, Level Progress & Ledger History (Hidden from Coaches) */}
+      {currentUser.role !== 'coach' && (
+        <MemberPointsPanel
+          viewer={currentUser}
+          memberId={member.id}
+          memberName={member.fullName}
+          onPointsUpdated={onMemberUpdated}
+        />
+      )}
 
       {/* Edit Member Modal */}
       {showEditModal && isAdminOrStaff && (

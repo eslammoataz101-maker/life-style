@@ -73,6 +73,10 @@ import {
   listMemberSubscriptionsReadOnly,
 } from './membersService';
 import { listSportsForSelection } from './sportsService';
+import {
+  awardPointsForVerifiedAttendance,
+  type AwardAttendancePointsResult,
+} from './pointsService';
 
 export const QR_PAYLOAD_PREFIX = ATTENDANCE_CODE_LIMITS.codePrefix;
 export const PERSONAL_QR_PREFIX = ATTENDANCE_CODE_LIMITS.personalQrPrefix;
@@ -1396,7 +1400,10 @@ export async function recordEmployeeShiftQrCheckIn(
 export async function recordSelfQrCheckOut(
   subject: UserAccount,
   rawQrOrPin: string
-): Promise<{ attendanceId: string }> {
+): Promise<{
+  attendanceId: string;
+  pointsAwarded?: AwardAttendancePointsResult | null;
+}> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     throw new Error(
       'تسجيل الانصراف الذاتي عبر QR يتطلب اتصالاً بالإنترنت. يرجى مراجعة الاستقبال عند انقطاع الشبكة.'
@@ -1487,7 +1494,15 @@ export async function recordSelfQrCheckOut(
     throw err;
   }
 
-  return { attendanceId: openVisit.activeAttendanceId };
+  let pointsAwarded: AwardAttendancePointsResult | null = null;
+  if (subject.role === 'trainee') {
+    pointsAwarded = await awardPointsForVerifiedAttendance(
+      subject,
+      openVisit.activeAttendanceId
+    ).catch(() => null);
+  }
+
+  return { attendanceId: openVisit.activeAttendanceId, pointsAwarded };
 }
 
 export const recordTraineeQrCheckOut = recordSelfQrCheckOut;
@@ -1696,7 +1711,10 @@ export async function recordStaffEmployeeShiftCheckIn(
 export async function recordStaffCheckOut(
   actor: UserAccount,
   openVisit: OpenVisitRecord
-): Promise<{ queuedOffline: boolean }> {
+): Promise<{
+  queuedOffline: boolean;
+  pointsAwarded?: AwardAttendancePointsResult | null;
+}> {
   if (actor.role !== 'admin' && actor.role !== 'staff') {
     throw new Error('تسجيل انصراف الأعضاء متاح لمدير النظام وموظف الاستقبال فقط.');
   }
@@ -1757,11 +1775,21 @@ export async function recordStaffCheckOut(
     createdAt: serverTimestamp(),
   });
 
-  return commitBatchWithSyncState(
+  const { queuedOffline } = await commitBatchWithSyncState(
     batch,
     OperationType.UPDATE,
     `openVisits/${openVisit.memberId}`
   );
+
+  let pointsAwarded: AwardAttendancePointsResult | null = null;
+  if (!queuedOffline && (openVisit.subjectRole || 'trainee') === 'trainee') {
+    pointsAwarded = await awardPointsForVerifiedAttendance(
+      actor,
+      openVisit.activeAttendanceId
+    ).catch(() => null);
+  }
+
+  return { queuedOffline, pointsAwarded };
 }
 
 /**

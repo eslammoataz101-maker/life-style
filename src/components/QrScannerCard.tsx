@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { resolveSystemSettings, type SystemSettings, type UserAccount } from '../types/auth';
 import {
+  POINTS_LEVEL_LABELS_AR,
   SUBSCRIPTION_STATUS_LABELS_AR,
   type AttendanceRecord,
   type CheckInAlertTier,
@@ -25,6 +26,7 @@ import {
   recordSelfQrCheckOut,
   recordTraineeQrCheckIn,
 } from '../services/attendanceService';
+import type { AwardAttendancePointsResult } from '../services/pointsService';
 import { formatCairoDateTime, toWesternDigits } from '../utils/validation';
 
 interface QrScannerCardProps {
@@ -33,7 +35,7 @@ interface QrScannerCardProps {
   openVisit?: OpenVisitRecord | null;
   checkedInToday?: boolean;
   onCheckedIn: (record: AttendanceRecord, warningMessage: string) => void;
-  onCheckedOut?: () => void;
+  onCheckedOut?: (pointsAwarded?: AwardAttendancePointsResult | null) => void;
 }
 
 interface ScanOutcomeBanner {
@@ -117,17 +119,31 @@ export const QrScannerCard: React.FC<QrScannerCardProps> = ({
 
       try {
         if (isCheckoutMode) {
-          await recordSelfQrCheckOut(trainee, rawCode);
+          const { pointsAwarded } = await recordSelfQrCheckOut(trainee, rawCode);
           stopCamera();
           setPinInput('');
+
+          let extraNote: string | undefined;
+          if (!isShiftUser && pointsAwarded) {
+            if (pointsAwarded.awardedTotal > 0) {
+              const levelUpText = pointsAwarded.leveledUp
+                ? ` · ترقية إلى المستوى ${POINTS_LEVEL_LABELS_AR[pointsAwarded.newLevel]}!`
+                : '';
+              extraNote = `+${pointsAwarded.awardedTotal} نقطة مكتسبة! (الرصيد: ${pointsAwarded.newBalance} نقطة${levelUpText})`;
+            } else if (pointsAwarded.skippedReasonAr) {
+              extraNote = pointsAwarded.skippedReasonAr;
+            }
+          }
+
           setOutcome({
             tier: 'green',
             title: isShiftUser ? 'تم تسجيل انصراف ورديتك بنجاح!' : 'تم تسجيل انصرافك بنجاح!',
             subtitle: isShiftUser
               ? 'نهاية وردية موفقة — تم إغلاق سجل حضور الوردية وإثبات وقت الانصراف.'
               : 'شكراً لتمرينك اليوم في لايف ستايل جيم. نراك في الحصة القادمة!',
+            extraNote,
           });
-          onCheckedOut?.();
+          onCheckedOut?.(pointsAwarded);
         } else if (isShiftUser) {
           const { record, warningMessage, alertTier } = await recordEmployeeShiftQrCheckIn(
             trainee,

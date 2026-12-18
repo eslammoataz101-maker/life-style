@@ -33,6 +33,7 @@ import { WEEKDAY_LABEL_MAP } from '../types/gym';
 import { exportReportsToExcel, exportReportsToPdf } from '../utils/reportExport';
 import { buildWhatsAppUrl, formatEGP, getCairoTodayKey } from '../utils/validation';
 import { JoinRequestsReportCard } from './JoinRequestsReportCard';
+import { RewardBudgetReportCard } from './RewardBudgetReportCard';
 
 interface ReportsViewProps {
   currentUser: UserAccount;
@@ -1244,7 +1245,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
               ))}
           </section>
 
-          {/* 6. Community Join Requests Report Card (Leads per week, conversion rate, sport & goal breakdown) */}
+          {/* 6. Admin Monthly Reward Budget & Points Economy Report */}
+          {isAdmin && <RewardBudgetReportCard currentUser={currentUser} />}
+
+          {/* 7. Community Join Requests Report Card (Leads per week, conversion rate, sport & goal breakdown) */}
           <JoinRequestsReportCard currentUser={currentUser} />
 
           <p className="text-[11px] text-zinc-500 flex items-center justify-between gap-2">

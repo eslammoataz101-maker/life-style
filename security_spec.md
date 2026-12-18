@@ -146,4 +146,25 @@
 85. **JR-09 Coach Access Attempt**: Coach calls `list`, `get`, or `update` on `/joinRequests` (`PERMISSION_DENIED`).
 86. **JR-10 Missing Consent or Non-Deterministic ID**: Unauthenticated create with `consentGiven: false` or unhashed document ID (`PERMISSION_DENIED`).
 
+### Attendance Points, Levels, Leaderboards, Rewards & Vouchers Security (PR-01 to PR-14)
+- **Verified-Attendance-Only Earning (`getAfter` + Deterministic IDs)**: Client claims cannot mint arbitrary points. Auto-earn entries in `/pointsLedger` (`visit`, `first_visit`, `off_peak`, `weekly_bonus`, `streak_milestone`) require deterministic document IDs (`visit_${attendanceId}`, `first_${memberId}`, `offpeak_${attendanceId}`, etc.), an existing/verified closed non-`auto` `/attendance/${attendanceId}` record belonging to the member via `existsAfter`/`getAfter`, minimum stay >= `minStayMinutes`, `lastScoredDate != dateKey` for one scoring visit per Cairo day, and monthly total `<= monthlyCap`.
+- **Append-Only Ledger & Atomic Delta Coupling**: `/pointsLedger` permanently forbids `update` and `delete` (`allow update, delete: if false`). Every ledger write MUST atomically create or update `/memberPointsSummary/{memberId}` (`lastLedgerId == entryId`, `balance` delta == `points`), while `redeem_reserve` and `redeem_refund` must match `rewards` cost and `rewardRedemptions` state atomically.
+- **Role Caps & Single-Use Expiring Vouchers**: Only Admin can write `admin_adjust` ledger entries (mandatory reason >= 3 chars) or rebuild summaries (`POINTS_SUMMARIES_REBUILT`). Staff cannot approve or reject redemptions above `/system/pointsSettings.staffMaxRewardApprovePoints`. Vouchers in `/vouchers/{voucherId}` may only transition `active -> used` once at subscription/payment time and never be reused or hard-deleted.
+- **Opt-In Leaderboard Integrity & Low Reads**: Boards read pre-aggregated `/leaderboardMonthly/{monthKey}` and `/summary/hallOfFame` docs rather than scanning `/pointsLedger`. Members cannot forge `/leaderboardEntries/{uid}` metrics above their verified summary, spoof consistency above 0% with 0 check-ins, write pre-aggregated boards directly, or view peers with `optedIn == false`.
 
+87. **PR-01 Double-Award on Same Attendance / Same Cairo Day**: Attempting to write a second `visit` ledger entry for the same `attendanceId` or same Cairo `dateKey` (`PERMISSION_DENIED`).
+88. **PR-02 Awarding Points Without Verified Attendance**: Creating `/pointsLedger` referencing a missing, open, or `auto`-closed attendance record (`PERMISSION_DENIED`).
+89. **PR-03 Wrong Summary Delta**: Updating `/memberPointsSummary/{uid}` with `balance + 100` while the coupled `/pointsLedger` entry only awards `+10` (`PERMISSION_DENIED`).
+90. **PR-04 Negative or Zero Earn Entry**: Submitting `type: 'visit'` with `points: -20` or `points: 0` (`PERMISSION_DENIED`).
+91. **PR-05 Redeeming More Than Available Balance**: Submitting `redeem_reserve` that would drive `memberPointsSummary.balance < 0` (`PERMISSION_DENIED`).
+92. **PR-06 Concurrent / Unbacked Redemption**: Creating `/rewardRedemptions/{id}` without an atomic `redeem_${id}` reservation entry in `/pointsLedger` or redeeming twice for the same ID (`PERMISSION_DENIED`).
+93. **PR-07 Reusing a Used or Expired Voucher**: Attempting to transition `/vouchers/{id}` from `used` or `expired` back to `active` or `used` (`PERMISSION_DENIED`).
+94. **PR-08 Editing or Deleting the Points Ledger**: Admin or Staff attempting `update` or `delete` on `/pointsLedger/{entryId}` (`PERMISSION_DENIED`).
+95. **PR-09 Cross-Member Points & Voucher Snooping**: Trainee A calling `get` or `list` on Trainee B's `/pointsLedger`, `/memberPointsSummary`, or `/vouchers` (`PERMISSION_DENIED`).
+96. **PR-10 Forging Leaderboard Score**: Trainee writing `monthlyPoints` or `totalCheckIns` to `/leaderboardEntries/{uid}` exceeding `/memberPointsSummary/{uid}` (`PERMISSION_DENIED`).
+97. **PR-11 Opted-Out Member Exposure on Leaderboard**: Trainee reading another member's `/leaderboardEntries/{uid}` where `optedIn == false` (`PERMISSION_DENIED`).
+98. **PR-12 Staff Privilege Abuse on Points & High-Value Rewards**: Staff writing `admin_adjust` to `/pointsLedger` or approving `/rewardRedemptions/{id}` with `pointsCost > staffMaxRewardApprovePoints` (`PERMISSION_DENIED`).
+99. **PR-13 Forging Pre-Aggregated Monthly Board**: Trainee writing directly to `/leaderboardMonthly/{monthKey}` or `/summary/hallOfFame` (`PERMISSION_DENIED`).
+100. **PR-14 Spoofing Consistency With Zero Visits**: Trainee writing `monthlyConsistencyPct: 100` with `monthlyCheckIns: 0` on `/leaderboardEntries/{uid}` (`PERMISSION_DENIED`).
+101. **PR-15 Tampering Voucher Discount on Subscription**: Creating `/subscriptions/{id}` with `discountValue` or `discountType` mismatching the linked active `/vouchers/{voucherId}` (`PERMISSION_DENIED`).
+102. **PR-16 Forging Reward Status or Peer Notification**: Trainee creating a `reward_status` notification or targeting another member on `/notifications/{id}` (`PERMISSION_DENIED`).

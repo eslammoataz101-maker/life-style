@@ -287,6 +287,9 @@ export interface MemberSubscriptionRecord {
   cancelReason: string;
   notes: string;
   upgradedFromId: string;
+  voucherId?: string;
+  voucherCode?: string;
+  redemptionId?: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
   createdBy: string;
@@ -960,6 +963,11 @@ export interface LeaderboardEntry {
   currentStreakDays: number;
   totalCheckIns: number;
   badgesCount: number;
+  monthlyPoints?: number;
+  monthlyGoalVisits?: number;
+  monthlyConsistencyPct?: number;
+  lifetimePoints?: number;
+  level?: PointsLevel;
   updatedAt: Timestamp | null;
 }
 
@@ -1199,6 +1207,10 @@ export type NotificationType =
   | 'debt_due'
   | 'class_change'
   | 'announcement'
+  | 'points_earned'
+  | 'level_up'
+  | 'reward_status'
+  | 'voucher_expiring'
   | 'general';
 
 export const NOTIFICATION_TYPE_LABELS_AR: Record<NotificationType, string> = {
@@ -1207,6 +1219,10 @@ export const NOTIFICATION_TYPE_LABELS_AR: Record<NotificationType, string> = {
   debt_due: 'تذكير بقسط أو رصيد مستحق',
   class_change: 'تحديث في جدول الحصص',
   announcement: 'إعلان من إدارة النادي',
+  points_earned: 'نقاط حضور جديدة',
+  level_up: 'ترقية مستوى الولاء',
+  reward_status: 'تحديث حالة مكافأة',
+  voucher_expiring: 'قرب انتهاء صلاحية قسيمة',
   general: 'إشعار عام',
 };
 
@@ -1383,5 +1399,376 @@ export interface JoinRequestRecord {
   updatedBy: string;
   pendingSync?: boolean;
 }
+
+// ============================================================================
+// Attendance Points, Levels, Monthly Boards, Rewards Catalog & Vouchers
+// ============================================================================
+
+export type PointsLevel = 'bronze' | 'silver' | 'gold' | 'platinum';
+
+export const POINTS_LEVEL_LABELS_AR: Record<PointsLevel, string> = {
+  bronze: 'برونزي',
+  silver: 'فضي',
+  gold: 'ذهبي',
+  platinum: 'بلاتيني',
+};
+
+export type PointsLedgerType =
+  | 'visit'
+  | 'weekly_bonus'
+  | 'streak_milestone'
+  | 'first_visit'
+  | 'off_peak'
+  | 'admin_adjust'
+  | 'redeem_reserve'
+  | 'redeem_refund';
+
+export const POINTS_LEDGER_TYPE_LABELS_AR: Record<PointsLedgerType, string> = {
+  visit: 'نقاط حضور موثق',
+  weekly_bonus: 'مكافأة انتظام أسبوعي',
+  streak_milestone: 'مكافأة سلسلة حضور',
+  first_visit: 'مكافأة أول زيارة',
+  off_peak: 'مكافأة وقت الهدوء / الصباح',
+  admin_adjust: 'تعديل إداري',
+  redeem_reserve: 'حجز نقاط لاستبدال مكافأة',
+  redeem_refund: 'استرداد نقاط طلب مرفوض',
+};
+
+export type RewardType =
+  | 'free_session'
+  | 'discount_percent'
+  | 'discount_amount'
+  | 'product'
+  | 'custom';
+
+export const REWARD_TYPE_LABELS_AR: Record<RewardType, string> = {
+  free_session: 'حصة تدريبية مجانية',
+  discount_percent: 'خصم نسبة مئوية (%) على التجديد',
+  discount_amount: 'خصم مبلغ ثابت (ج.م) على التجديد',
+  product: 'منتج أو مشروب من الكافتيريا',
+  custom: 'مكافأة خاصة',
+};
+
+export type RewardRedemptionStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'used'
+  | 'expired';
+
+export const REWARD_REDEMPTION_STATUS_LABELS_AR: Record<RewardRedemptionStatus, string> = {
+  pending: 'قيد المراجعة',
+  approved: 'معتمد (تم إصدار القسيمة)',
+  rejected: 'مرفوض (تم رد النقاط)',
+  used: 'تم الاستخدام',
+  expired: 'منتهي الصلاحية',
+};
+
+export type VoucherStatus = 'active' | 'used' | 'expired' | 'voided';
+
+export const VOUCHER_STATUS_LABELS_AR: Record<VoucherStatus, string> = {
+  active: 'سارية للاستخدام',
+  used: 'مستخدمة',
+  expired: 'منتهية الصلاحية',
+  voided: 'ملغاة',
+};
+
+export const POINTS_VALIDATION_LIMITS = {
+  minStayMinutesMax: 240,
+  pointsPerVisitMin: 1,
+  pointsPerVisitMax: 500,
+  weeklyBonusMax: 1000,
+  streakBonusMax: 10000,
+  firstVisitBonusMax: 500,
+  offPeakBonusMax: 200,
+  monthlyCapMin: 50,
+  monthlyCapMax: 10000,
+  thresholdMax: 200000,
+  staffMaxApproveMax: 10000,
+  monthlyBudgetMax: 1000000,
+  prizeMax: 120,
+  reasonMin: 3,
+  reasonMax: 300,
+  rewardNameMin: 2,
+  rewardNameMax: 100,
+  rewardDescMax: 400,
+  rewardCostMax: 50000,
+  voucherExpiryDaysMax: 365,
+} as const;
+
+export interface PointsSettings {
+  enabled: boolean;
+  minStayMinutes: number; // Integer minutes (0..240)
+  pointsPerVisit: number; // Integer (1..500)
+  weeklyConsistency3Bonus: number; // Integer (0..500)
+  weeklyConsistency5Bonus: number; // Integer (0..1000)
+  streak7Bonus: number; // Integer (0..1000)
+  streak30Bonus: number; // Integer (0..2500)
+  streak60Bonus: number; // Integer (0..5000)
+  streak100Bonus: number; // Integer (0..10000)
+  firstVisitBonus: number; // Integer (0..500)
+  offPeakBonusEnabled: boolean;
+  offPeakBonusPoints: number; // Integer (0..200)
+  offPeakStartHour: number; // Integer 0..23
+  offPeakEndHour: number; // Integer 0..23
+  monthlyCap: number; // Integer (50..10000)
+  silverThreshold: number; // Integer >= 10
+  goldThreshold: number; // Integer > silverThreshold
+  platinumThreshold: number; // Integer > goldThreshold
+  staffMaxRewardApprovePoints: number; // Integer (0..10000)
+  monthlyRewardBudgetEgp: number; // Integer (0..1000000)
+  top1Prize: string;
+  top2Prize: string;
+  top3Prize: string;
+  updatedAt: Timestamp | null;
+  updatedBy: string;
+}
+
+export const POINTS_SETTINGS_DEFAULTS: Omit<PointsSettings, 'updatedAt' | 'updatedBy'> = {
+  enabled: true,
+  minStayMinutes: 20,
+  pointsPerVisit: 10,
+  weeklyConsistency3Bonus: 15,
+  weeklyConsistency5Bonus: 30,
+  streak7Bonus: 20,
+  streak30Bonus: 100,
+  streak60Bonus: 250,
+  streak100Bonus: 500,
+  firstVisitBonus: 20,
+  offPeakBonusEnabled: false,
+  offPeakBonusPoints: 5,
+  offPeakStartHour: 7,
+  offPeakEndHour: 15,
+  monthlyCap: 400,
+  silverThreshold: 300,
+  goldThreshold: 800,
+  platinumThreshold: 1600,
+  staffMaxRewardApprovePoints: 500,
+  monthlyRewardBudgetEgp: 2000,
+  top1Prize: 'اشتراك شهر مجاني + هدية النادي',
+  top2Prize: 'خصم 50% على التجديد القادم',
+  top3Prize: 'حصتان تدريبيتان مجانيتان',
+};
+
+export function resolvePointsSettings(
+  raw: Partial<PointsSettings> | null | undefined
+): Omit<PointsSettings, 'updatedAt' | 'updatedBy'> {
+  const s = raw ?? {};
+  const intOr = (val: unknown, fallback: number, min: number, max: number) =>
+    typeof val === 'number' && Number.isInteger(val) && val >= min && val <= max ? val : fallback;
+
+  const silver = intOr(s.silverThreshold, POINTS_SETTINGS_DEFAULTS.silverThreshold, 10, 50000);
+  const gold = Math.max(
+    silver + 10,
+    intOr(s.goldThreshold, POINTS_SETTINGS_DEFAULTS.goldThreshold, 20, 100000)
+  );
+  const platinum = Math.max(
+    gold + 10,
+    intOr(s.platinumThreshold, POINTS_SETTINGS_DEFAULTS.platinumThreshold, 50, 200000)
+  );
+
+  return {
+    enabled: typeof s.enabled === 'boolean' ? s.enabled : POINTS_SETTINGS_DEFAULTS.enabled,
+    minStayMinutes: intOr(s.minStayMinutes, POINTS_SETTINGS_DEFAULTS.minStayMinutes, 0, 240),
+    pointsPerVisit: intOr(s.pointsPerVisit, POINTS_SETTINGS_DEFAULTS.pointsPerVisit, 1, 500),
+    weeklyConsistency3Bonus: intOr(
+      s.weeklyConsistency3Bonus,
+      POINTS_SETTINGS_DEFAULTS.weeklyConsistency3Bonus,
+      0,
+      500
+    ),
+    weeklyConsistency5Bonus: intOr(
+      s.weeklyConsistency5Bonus,
+      POINTS_SETTINGS_DEFAULTS.weeklyConsistency5Bonus,
+      0,
+      1000
+    ),
+    streak7Bonus: intOr(s.streak7Bonus, POINTS_SETTINGS_DEFAULTS.streak7Bonus, 0, 1000),
+    streak30Bonus: intOr(s.streak30Bonus, POINTS_SETTINGS_DEFAULTS.streak30Bonus, 0, 2500),
+    streak60Bonus: intOr(s.streak60Bonus, POINTS_SETTINGS_DEFAULTS.streak60Bonus, 0, 5000),
+    streak100Bonus: intOr(s.streak100Bonus, POINTS_SETTINGS_DEFAULTS.streak100Bonus, 0, 10000),
+    firstVisitBonus: intOr(s.firstVisitBonus, POINTS_SETTINGS_DEFAULTS.firstVisitBonus, 0, 500),
+    offPeakBonusEnabled:
+      typeof s.offPeakBonusEnabled === 'boolean'
+        ? s.offPeakBonusEnabled
+        : POINTS_SETTINGS_DEFAULTS.offPeakBonusEnabled,
+    offPeakBonusPoints: intOr(
+      s.offPeakBonusPoints,
+      POINTS_SETTINGS_DEFAULTS.offPeakBonusPoints,
+      0,
+      200
+    ),
+    offPeakStartHour: intOr(s.offPeakStartHour, POINTS_SETTINGS_DEFAULTS.offPeakStartHour, 0, 23),
+    offPeakEndHour: intOr(s.offPeakEndHour, POINTS_SETTINGS_DEFAULTS.offPeakEndHour, 0, 23),
+    monthlyCap: intOr(s.monthlyCap, POINTS_SETTINGS_DEFAULTS.monthlyCap, 50, 10000),
+    silverThreshold: silver,
+    goldThreshold: gold,
+    platinumThreshold: platinum,
+    staffMaxRewardApprovePoints: intOr(
+      s.staffMaxRewardApprovePoints,
+      POINTS_SETTINGS_DEFAULTS.staffMaxRewardApprovePoints,
+      0,
+      10000
+    ),
+    monthlyRewardBudgetEgp: intOr(
+      s.monthlyRewardBudgetEgp,
+      POINTS_SETTINGS_DEFAULTS.monthlyRewardBudgetEgp,
+      0,
+      1000000
+    ),
+    top1Prize:
+      typeof s.top1Prize === 'string' && s.top1Prize.trim()
+        ? s.top1Prize.trim().slice(0, 120)
+        : POINTS_SETTINGS_DEFAULTS.top1Prize,
+    top2Prize:
+      typeof s.top2Prize === 'string' && s.top2Prize.trim()
+        ? s.top2Prize.trim().slice(0, 120)
+        : POINTS_SETTINGS_DEFAULTS.top2Prize,
+    top3Prize:
+      typeof s.top3Prize === 'string' && s.top3Prize.trim()
+        ? s.top3Prize.trim().slice(0, 120)
+        : POINTS_SETTINGS_DEFAULTS.top3Prize,
+  };
+}
+
+export interface PointsLedgerEntry {
+  id: string;
+  memberId: string;
+  memberName: string;
+  type: PointsLedgerType;
+  points: number; // Non-zero integer
+  reason: string;
+  attendanceId: string;
+  rewardId: string;
+  redemptionId: string;
+  monthKey: string; // YYYY-MM
+  dateKey: string; // YYYY-MM-DD
+  awardedBy: string;
+  awardedByRole: 'admin' | 'staff' | 'coach' | 'trainee';
+  createdAt: Timestamp | null;
+  pendingSync?: boolean;
+}
+
+export interface MemberPointsSummary {
+  memberId: string;
+  memberName: string;
+  optedIn: boolean;
+  balance: number; // Integer >= 0
+  monthlyPoints: number; // Integer >= 0
+  monthKey: string; // YYYY-MM
+  lifetimePoints: number; // Integer >= 0
+  monthlyVisits: number; // Integer >= 0
+  totalVisits: number; // Integer >= 0
+  lastScoredDate: string; // '' or YYYY-MM-DD
+  lastAttendanceId: string;
+  lastLedgerId: string;
+  level: PointsLevel;
+  updatedAt: Timestamp | null;
+  updatedBy: string;
+  pendingSync?: boolean;
+}
+
+export interface LeaderboardRankItem {
+  memberId: string;
+  displayName: string;
+  photoUrl: string;
+  value: number;
+  secondaryValue: number;
+  level: PointsLevel;
+}
+
+export interface LeaderboardMonthlySummary {
+  monthKey: string; // YYYY-MM
+  prizeTop1: string;
+  prizeTop2: string;
+  prizeTop3: string;
+  mostVisits: LeaderboardRankItem[];
+  mostPoints: LeaderboardRankItem[];
+  bestConsistency: LeaderboardRankItem[];
+  totalOptedInCount: number;
+  updatedAt: Timestamp | null;
+  updatedBy: string;
+}
+
+export interface HallOfFameLeader {
+  memberId: string;
+  displayName: string;
+  photoUrl: string;
+  lifetimePoints: number;
+  totalCheckIns: number;
+  currentStreakDays: number;
+  level: PointsLevel;
+}
+
+export interface HallOfFameSummary {
+  leaders: HallOfFameLeader[];
+  updatedAt: Timestamp | null;
+  updatedBy: string;
+}
+
+export interface RewardItem {
+  id: string;
+  name: string;
+  description: string;
+  pointsCost: number; // Positive integer
+  type: RewardType;
+  discountValue: number; // Integer >= 0 (% or EGP)
+  estimatedCostEgp: number; // Integer >= 0
+  monthlyLimit: number; // Integer >= 0 (0 = unlimited)
+  stockRemaining: number; // Integer >= -1 (-1 = unlimited)
+  expiryDays: number; // Integer 1..365
+  active: boolean;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+  createdBy: string;
+  createdByName: string;
+  pendingSync?: boolean;
+}
+
+export interface RewardRedemptionRecord {
+  id: string;
+  memberId: string;
+  memberName: string;
+  rewardId: string;
+  rewardName: string;
+  rewardType: RewardType;
+  pointsCost: number; // Positive integer
+  discountValue: number; // Integer >= 0
+  estimatedCostEgp: number; // Integer >= 0
+  monthKey: string; // YYYY-MM
+  status: RewardRedemptionStatus;
+  statusReason: string;
+  voucherId: string;
+  voucherCode: string;
+  handledBy: string;
+  handledByName: string;
+  handledAt: Timestamp | null;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+  pendingSync?: boolean;
+}
+
+export interface VoucherRecord {
+  id: string;
+  code: string;
+  redemptionId: string;
+  memberId: string;
+  memberName: string;
+  rewardId: string;
+  rewardName: string;
+  rewardType: RewardType;
+  discountValue: number; // Integer >= 0
+  estimatedCostEgp: number; // Integer >= 0
+  status: VoucherStatus;
+  expiresAt: string; // YYYY-MM-DD (Africa/Cairo)
+  usedAt: Timestamp | null;
+  usedSubscriptionId: string;
+  usedPaymentId: string;
+  usedBy: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+  pendingSync?: boolean;
+}
+
 
 

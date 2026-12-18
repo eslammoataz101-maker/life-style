@@ -3,6 +3,7 @@ import jsQR from 'jsqr';
 import {
   Activity,
   AlertTriangle,
+  Award,
   Ban,
   Briefcase,
   CalendarDays,
@@ -35,6 +36,7 @@ import {
 import {
   ATTENDANCE_CORRECTION_TYPE_LABELS_AR,
   ATTENDANCE_METHOD_LABELS_AR,
+  POINTS_LEVEL_LABELS_AR,
   SUBSCRIPTION_STATUS_LABELS_AR,
   type AttendanceCorrectionRecord,
   type AttendanceCorrectionType,
@@ -82,6 +84,7 @@ import {
   searchMembersGlobal,
 } from '../services/membersService';
 import { listSportsForSelection } from '../services/sportsService';
+import { approvePointsForAttendanceAdminOnly } from '../services/pointsService';
 import {
   formatCairoDateTime,
   formatEGP,
@@ -221,6 +224,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const [savingCorrection, setSavingCorrection] = useState(false);
   const [correctionError, setCorrectionError] = useState<string | null>(null);
 
+  // Admin-only Approve Points Modal state (for auto-closed or manually corrected visits)
+  const [approvePointsTarget, setApprovePointsTarget] = useState<AttendanceRecord | null>(null);
+  const [approvePointsReason, setApprovePointsReason] = useState('');
+  const [approvePointsAmountRaw, setApprovePointsAmountRaw] = useState('');
+  const [approvingPoints, setApprovingPoints] = useState(false);
+  const [approvePointsError, setApprovePointsError] = useState<string | null>(null);
+
   // Coach workout plans state
   const [assignedMembers, setAssignedMembers] = useState<MemberProfile[]>([]);
   const [workoutPlans, setWorkoutPlans] = useState<WorkoutPlan[]>([]);
@@ -240,15 +250,20 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!correctionTarget) return;
+    if (!correctionTarget && !approvePointsTarget) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !savingCorrection) {
-        setCorrectionTarget(null);
+      if (e.key === 'Escape') {
+        if (correctionTarget && !savingCorrection) {
+          setCorrectionTarget(null);
+        }
+        if (approvePointsTarget && !approvingPoints) {
+          setApprovePointsTarget(null);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [correctionTarget, savingCorrection]);
+  }, [correctionTarget, savingCorrection, approvePointsTarget, approvingPoints]);
 
   const showSuccess = useCallback((msg: string) => {
     setToast(msg);
@@ -724,12 +739,20 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     setCheckingOutId(visit.memberId);
     setError(null);
     try {
-      const { queuedOffline } = await recordStaffCheckOut(currentUser, visit);
-      showSuccess(
-        queuedOffline
-          ? `تم تسجيل انصراف ${visit.subjectName} محلياً وسيُزامن فور عودة الاتصال.`
-          : `تم تسجيل انصراف ${visit.subjectName} وإغلاق الزيارة بنجاح.`
-      );
+      const { queuedOffline, pointsAwarded } = await recordStaffCheckOut(currentUser, visit);
+      if (queuedOffline) {
+        showSuccess(`تم تسجيل انصراف ${visit.subjectName} محلياً وسيُزامن فور عودة الاتصال.`);
+      } else if (pointsAwarded && pointsAwarded.awardedTotal > 0) {
+        showSuccess(
+          `تم تسجيل انصراف ${visit.subjectName} بنجاح · +${pointsAwarded.awardedTotal} نقطة للعضو (الرصيد: ${pointsAwarded.newBalance} نقطة${pointsAwarded.leveledUp ? ` · ترقية إلى ${POINTS_LEVEL_LABELS_AR[pointsAwarded.newLevel]}` : ''}).`
+        );
+      } else if (pointsAwarded?.skippedReasonAr) {
+        showSuccess(
+          `تم تسجيل انصراف ${visit.subjectName} بنجاح (${pointsAwarded.skippedReasonAr}).`
+        );
+      } else {
+        showSuccess(`تم تسجيل انصراف ${visit.subjectName} وإغلاق الزيارة بنجاح.`);
+      }
       if (selectedEligibility?.member.id === visit.memberId) {
         const updated = await inspectMemberCheckInEligibility(
           selectedEligibility.member,
@@ -822,6 +845,57 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     void loadHistory();
     void refreshOpenVisits();
     onDataChanged?.();
+  };
+
+  const openApprovePointsDialog = (record: AttendanceRecord) => {
+    setApprovePointsTarget(record);
+    setApprovePointsReason('');
+    setApprovePointsAmountRaw('');
+    setApprovePointsError(null);
+  };
+
+  const handleApprovePointsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!approvePointsTarget || approvingPoints) return;
+
+    const cleanReason = approvePointsReason.trim();
+    if (cleanReason.length < 3) {
+      setApprovePointsError('يرجى كتابة سبب واضح لاعتماد النقاط (3 أحرف على الأقل).');
+      return;
+    }
+
+    let customPoints: number | undefined;
+    const rawAmt = approvePointsAmountRaw.trim();
+    if (rawAmt !== '') {
+      const parsed = Number(rawAmt);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
+        setApprovePointsError('عدد النقاط يجب أن يكون عدداً صحيحاً بين 1 و 1000.');
+        return;
+      }
+      customPoints = parsed;
+    }
+
+    setApprovingPoints(true);
+    setApprovePointsError(null);
+    try {
+      const res = await approvePointsForAttendanceAdminOnly(
+        currentUser,
+        approvePointsTarget,
+        cleanReason,
+        customPoints
+      );
+      showSuccess(
+        res.queuedOffline
+          ? `تم اعتماد +${res.awardedPoints} نقطة لـ ${approvePointsTarget.memberName} محلياً وسيُزامن عند عودة الاتصال.`
+          : `تم اعتماد +${res.awardedPoints} نقطة لـ ${approvePointsTarget.memberName} بنجاح (الرصيد: ${res.newBalance} نقطة · المستوى: ${POINTS_LEVEL_LABELS_AR[res.newLevel]}).`
+      );
+      setApprovePointsTarget(null);
+      onDataChanged?.();
+    } catch (err) {
+      setApprovePointsError(err instanceof Error ? err.message : 'تعذر اعتماد نقاط الزيارة.');
+    } finally {
+      setApprovingPoints(false);
+    }
   };
 
   const todayKey = getCairoTodayKey();
@@ -2593,6 +2667,19 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                             <Edit3 className="h-3.5 w-3.5" />
                             تسجيل تصحيح
                           </button>
+                          {currentUser.role === 'admin' &&
+                            recRole === 'trainee' &&
+                            r.status === 'valid' &&
+                            (r.visitStatus === 'auto_closed' || r.visitStatus === 'closed') && (
+                              <button
+                                type="button"
+                                onClick={() => openApprovePointsDialog(r)}
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 text-xs font-bold text-emerald-300"
+                              >
+                                <Award className="h-3.5 w-3.5" />
+                                اعتماد نقاط
+                              </button>
+                            )}
                           {r.status === 'valid' && (
                             <button
                               type="button"
@@ -2730,6 +2817,19 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                                   <Edit3 className="h-3.5 w-3.5" />
                                   تصحيح
                                 </button>
+                                {currentUser.role === 'admin' &&
+                                  recRole === 'trainee' &&
+                                  r.status === 'valid' &&
+                                  (r.visitStatus === 'auto_closed' || r.visitStatus === 'closed') && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openApprovePointsDialog(r)}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-300 hover:bg-emerald-500/20"
+                                    >
+                                      <Award className="h-3.5 w-3.5" />
+                                      اعتماد نقاط
+                                    </button>
+                                  )}
                                 {r.status === 'valid' && (
                                   <button
                                     type="button"
@@ -2948,6 +3048,103 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 >
                   {savingCorrection && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   حفظ سجل التصحيح
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Admin-only Approve Points for Auto-Closed / Corrected Visit Modal */}
+      {approvePointsTarget && currentUser.role === 'admin' && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 pt-8 pb-10 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="اعتماد نقاط زيارة يدوياً"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-emerald-500/40 bg-[#0B0B0D] p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-base font-extrabold text-white">
+                  <Award className="h-5 w-5 text-emerald-400" />
+                  اعتماد نقاط زيارة (صلاحية المدير)
+                </h2>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  {approvePointsTarget.memberName} —{' '}
+                  <span dir="ltr">{approvePointsTarget.checkInDate}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !approvingPoints && setApprovePointsTarget(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 text-zinc-400 hover:text-white"
+                aria-label="إغلاق"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleApprovePointsSubmit} className="mt-4 space-y-4">
+              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs leading-relaxed text-zinc-300">
+                الزيارات المغلقة تلقائياً أو المصححة لا تمنح نقاطاً بشكل افتراضي. يتيح هذا الإجراء اعتماد النقاط مرة واحدة فقط لهذه الزيارة مع توثيق السبب في سجل التدقيق.
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-zinc-300">
+                  عدد النقاط المعتمدة (اختياري — يُترك فارغاً لاستخدام نقاط الزيارة الافتراضية)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  step={1}
+                  inputMode="numeric"
+                  value={approvePointsAmountRaw}
+                  onChange={(e) => setApprovePointsAmountRaw(e.target.value)}
+                  placeholder="الافتراضي: حسب إعدادات نقاط الزيارة"
+                  className="min-h-[42px] w-full rounded-xl border border-white/15 bg-black px-3 text-xs text-white placeholder-zinc-500 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-zinc-300">
+                  سبب اعتماد النقاط <span className="text-red-400">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  minLength={3}
+                  maxLength={250}
+                  value={approvePointsReason}
+                  onChange={(e) => setApprovePointsReason(e.target.value)}
+                  placeholder="مثال: نسي المتدرب تسجيل الانصراف بعد تمرين كامل لمدة ساعة..."
+                  className="w-full rounded-xl border border-white/15 bg-black p-3 text-xs text-white placeholder-zinc-500 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+
+              {approvePointsError && (
+                <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-2.5 text-xs text-red-300">
+                  {approvePointsError}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-3">
+                <button
+                  type="button"
+                  disabled={approvingPoints}
+                  onClick={() => setApprovePointsTarget(null)}
+                  className="min-h-[42px] rounded-xl border border-white/15 px-4 text-xs font-bold text-zinc-300 hover:bg-white/5"
+                >
+                  إلغاء
+                </button>
+                <button
+                  type="submit"
+                  disabled={approvingPoints || approvePointsReason.trim().length < 3}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-500 px-5 text-xs font-extrabold text-black hover:bg-emerald-400 disabled:opacity-50"
+                >
+                  {approvingPoints && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  اعتماد ومنح النقاط
                 </button>
               </div>
             </form>

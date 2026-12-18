@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Award,
   CheckCircle2,
   Clock,
   Crosshair,
@@ -9,6 +10,7 @@ import {
   FileSpreadsheet,
   FileText,
   Flag,
+  Gift,
   Loader2,
   MapPin,
   MessageSquare,
@@ -16,8 +18,10 @@ import {
   RotateCcw,
   Save,
   ShieldAlert,
+  Trophy,
   UserPlus,
   Users,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { updateSystemSettings } from '../services/authService';
@@ -27,6 +31,12 @@ import {
   rebuildAllSummariesAdminOnly,
 } from '../services/backupService';
 import { flagStaleJoinRequestsForRetention } from '../services/joinRequestsService';
+import {
+  getPointsSettings,
+  POINTS_SETTINGS_DEFAULTS,
+  rebuildAllPointsSummariesFromLedger,
+  updatePointsSettings,
+} from '../services/pointsService';
 import {
   resolveSystemSettings,
   SYSTEM_SETTINGS_DEFAULTS,
@@ -108,7 +118,66 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  // 6. Admin Backup & Summary Rebuild State
+  // 6. Points Engine & Loyalty Settings State
+  const [loadingPointsSettings, setLoadingPointsSettings] = useState(true);
+  const [ptsEnabled, setPtsEnabled] = useState(POINTS_SETTINGS_DEFAULTS.enabled);
+  const [ptsMinStayRaw, setPtsMinStayRaw] = useState(String(POINTS_SETTINGS_DEFAULTS.minStayMinutes));
+  const [ptsPerVisitRaw, setPtsPerVisitRaw] = useState(String(POINTS_SETTINGS_DEFAULTS.pointsPerVisit));
+  const [ptsFirstVisitRaw, setPtsFirstVisitRaw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.firstVisitBonus)
+  );
+  const [ptsMonthlyCapRaw, setPtsMonthlyCapRaw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.monthlyCap)
+  );
+  const [ptsWeekly3Raw, setPtsWeekly3Raw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.weeklyConsistency3Bonus)
+  );
+  const [ptsWeekly5Raw, setPtsWeekly5Raw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.weeklyConsistency5Bonus)
+  );
+  const [ptsStreak7Raw, setPtsStreak7Raw] = useState(String(POINTS_SETTINGS_DEFAULTS.streak7Bonus));
+  const [ptsStreak30Raw, setPtsStreak30Raw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.streak30Bonus)
+  );
+  const [ptsStreak60Raw, setPtsStreak60Raw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.streak60Bonus)
+  );
+  const [ptsStreak100Raw, setPtsStreak100Raw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.streak100Bonus)
+  );
+  const [ptsOffPeakEnabled, setPtsOffPeakEnabled] = useState(
+    POINTS_SETTINGS_DEFAULTS.offPeakBonusEnabled
+  );
+  const [ptsOffPeakPointsRaw, setPtsOffPeakPointsRaw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.offPeakBonusPoints)
+  );
+  const [ptsOffPeakStartRaw, setPtsOffPeakStartRaw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.offPeakStartHour)
+  );
+  const [ptsOffPeakEndRaw, setPtsOffPeakEndRaw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.offPeakEndHour)
+  );
+  const [ptsSilverRaw, setPtsSilverRaw] = useState(String(POINTS_SETTINGS_DEFAULTS.silverThreshold));
+  const [ptsGoldRaw, setPtsGoldRaw] = useState(String(POINTS_SETTINGS_DEFAULTS.goldThreshold));
+  const [ptsPlatinumRaw, setPtsPlatinumRaw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.platinumThreshold)
+  );
+  const [ptsStaffMaxApproveRaw, setPtsStaffMaxApproveRaw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.staffMaxRewardApprovePoints)
+  );
+  const [ptsMonthlyBudgetRaw, setPtsMonthlyBudgetRaw] = useState(
+    String(POINTS_SETTINGS_DEFAULTS.monthlyRewardBudgetEgp)
+  );
+  const [ptsTop1Prize, setPtsTop1Prize] = useState(POINTS_SETTINGS_DEFAULTS.top1Prize);
+  const [ptsTop2Prize, setPtsTop2Prize] = useState(POINTS_SETTINGS_DEFAULTS.top2Prize);
+  const [ptsTop3Prize, setPtsTop3Prize] = useState(POINTS_SETTINGS_DEFAULTS.top3Prize);
+  const [savingPoints, setSavingPoints] = useState(false);
+  const [pointsError, setPointsError] = useState<string | null>(null);
+  const [pointsSaved, setPointsSaved] = useState<string | null>(null);
+  const [ptsConfirmRebuild, setPtsConfirmRebuild] = useState(false);
+  const [rebuildingPoints, setRebuildingPoints] = useState(false);
+
+  // 7. Admin Backup & Summary Rebuild State
   const [backupBusy, setBackupBusy] = useState<'json' | 'excel' | 'rebuild' | null>(null);
   const [backupProgress, setBackupProgress] = useState<{ label: string; pct: number } | null>(null);
   const [backupNotice, setBackupNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(
@@ -143,6 +212,186 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
     setJoinFormWelcomeText(r.joinFormWelcomeText);
     setJoinFormRetentionDaysRaw(String(r.joinFormRetentionDays));
   }, [settings, adminProfile.phone]);
+
+  useEffect(() => {
+    let active = true;
+    const applyPoints = (p: ReturnType<typeof Object.assign> | typeof POINTS_SETTINGS_DEFAULTS) => {
+      setPtsEnabled(p.enabled);
+      setPtsMinStayRaw(String(p.minStayMinutes));
+      setPtsPerVisitRaw(String(p.pointsPerVisit));
+      setPtsFirstVisitRaw(String(p.firstVisitBonus));
+      setPtsMonthlyCapRaw(String(p.monthlyCap));
+      setPtsWeekly3Raw(String(p.weeklyConsistency3Bonus));
+      setPtsWeekly5Raw(String(p.weeklyConsistency5Bonus));
+      setPtsStreak7Raw(String(p.streak7Bonus));
+      setPtsStreak30Raw(String(p.streak30Bonus));
+      setPtsStreak60Raw(String(p.streak60Bonus));
+      setPtsStreak100Raw(String(p.streak100Bonus));
+      setPtsOffPeakEnabled(p.offPeakBonusEnabled);
+      setPtsOffPeakPointsRaw(String(p.offPeakBonusPoints));
+      setPtsOffPeakStartRaw(String(p.offPeakStartHour));
+      setPtsOffPeakEndRaw(String(p.offPeakEndHour));
+      setPtsSilverRaw(String(p.silverThreshold));
+      setPtsGoldRaw(String(p.goldThreshold));
+      setPtsPlatinumRaw(String(p.platinumThreshold));
+      setPtsStaffMaxApproveRaw(String(p.staffMaxRewardApprovePoints));
+      setPtsMonthlyBudgetRaw(String(p.monthlyRewardBudgetEgp));
+      setPtsTop1Prize(p.top1Prize);
+      setPtsTop2Prize(p.top2Prize);
+      setPtsTop3Prize(p.top3Prize);
+    };
+
+    getPointsSettings()
+      .then((cfg) => {
+        if (!active) return;
+        applyPoints(cfg);
+      })
+      .catch(() => {
+        if (!active) return;
+        applyPoints(POINTS_SETTINGS_DEFAULTS);
+      })
+      .finally(() => {
+        if (active) setLoadingPointsSettings(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleResetPointsDefaults = () => {
+    setPointsError(null);
+    setPointsSaved(null);
+    const d = POINTS_SETTINGS_DEFAULTS;
+    setPtsEnabled(d.enabled);
+    setPtsMinStayRaw(String(d.minStayMinutes));
+    setPtsPerVisitRaw(String(d.pointsPerVisit));
+    setPtsFirstVisitRaw(String(d.firstVisitBonus));
+    setPtsMonthlyCapRaw(String(d.monthlyCap));
+    setPtsWeekly3Raw(String(d.weeklyConsistency3Bonus));
+    setPtsWeekly5Raw(String(d.weeklyConsistency5Bonus));
+    setPtsStreak7Raw(String(d.streak7Bonus));
+    setPtsStreak30Raw(String(d.streak30Bonus));
+    setPtsStreak60Raw(String(d.streak60Bonus));
+    setPtsStreak100Raw(String(d.streak100Bonus));
+    setPtsOffPeakEnabled(d.offPeakBonusEnabled);
+    setPtsOffPeakPointsRaw(String(d.offPeakBonusPoints));
+    setPtsOffPeakStartRaw(String(d.offPeakStartHour));
+    setPtsOffPeakEndRaw(String(d.offPeakEndHour));
+    setPtsSilverRaw(String(d.silverThreshold));
+    setPtsGoldRaw(String(d.goldThreshold));
+    setPtsPlatinumRaw(String(d.platinumThreshold));
+    setPtsStaffMaxApproveRaw(String(d.staffMaxRewardApprovePoints));
+    setPtsMonthlyBudgetRaw(String(d.monthlyRewardBudgetEgp));
+    setPtsTop1Prize(d.top1Prize);
+    setPtsTop2Prize(d.top2Prize);
+    setPtsTop3Prize(d.top3Prize);
+  };
+
+  const handleSavePointsSettings = async () => {
+    if (savingPoints) return;
+    setPointsError(null);
+    setPointsSaved(null);
+
+    const parseField = (raw: string, min: number, max: number, label: string): number => {
+      const val = parseLocalizedInt(raw);
+      if (Number.isNaN(val) || val < min || val > max) {
+        throw new Error(`${label} يجب أن يكون عدداً صحيحاً بين ${min} و ${max}.`);
+      }
+      return val;
+    };
+
+    try {
+      const minStayMinutes = parseField(ptsMinStayRaw, 0, 240, 'الحد الأدنى لمدة البقاء (دقيقة)');
+      const pointsPerVisit = parseField(ptsPerVisitRaw, 1, 500, 'نقاط الزيارة الواحدة');
+      const firstVisitBonus = parseField(ptsFirstVisitRaw, 0, 500, 'مكافأة الزيارة الأولى');
+      const monthlyCap = parseField(ptsMonthlyCapRaw, 50, 10000, 'الحد الأقصى الشهري للنقاط');
+      const weeklyConsistency3Bonus = parseField(
+        ptsWeekly3Raw,
+        0,
+        500,
+        'مكافأة الالتزام (3+ زيارات/أسبوع)'
+      );
+      const weeklyConsistency5Bonus = parseField(
+        ptsWeekly5Raw,
+        0,
+        1000,
+        'مكافأة الالتزام (5+ زيارات/أسبوع)'
+      );
+      const streak7Bonus = parseField(ptsStreak7Raw, 0, 1000, 'مكافأة سلسلة 7 أيام');
+      const streak30Bonus = parseField(ptsStreak30Raw, 0, 2500, 'مكافأة سلسلة 30 يوماً');
+      const streak60Bonus = parseField(ptsStreak60Raw, 0, 5000, 'مكافأة سلسلة 60 يوماً');
+      const streak100Bonus = parseField(ptsStreak100Raw, 0, 10000, 'مكافأة سلسلة 100 يوم');
+      const offPeakBonusPoints = parseField(
+        ptsOffPeakPointsRaw,
+        0,
+        200,
+        'نقاط وقت الهدوء / الصباح المبكر'
+      );
+      const offPeakStartHour = parseField(ptsOffPeakStartRaw, 0, 23, 'ساعة بداية وقت الهدوء');
+      const offPeakEndHour = parseField(ptsOffPeakEndRaw, 0, 23, 'ساعة نهاية وقت الهدوء');
+      const silverThreshold = parseField(ptsSilverRaw, 10, 50000, 'حد المستوى الفضي');
+      const goldThreshold = parseField(ptsGoldRaw, 11, 100000, 'حد المستوى الذهبي');
+      const platinumThreshold = parseField(ptsPlatinumRaw, 12, 200000, 'حد المستوى البلاتيني');
+
+      if (goldThreshold <= silverThreshold) {
+        throw new Error('حد المستوى الذهبي يجب أن يكون أكبر من حد المستوى الفضي.');
+      }
+      if (platinumThreshold <= goldThreshold) {
+        throw new Error('حد المستوى البلاتيني يجب أن يكون أكبر من حد المستوى الذهبي.');
+      }
+
+      const staffMaxRewardApprovePoints = parseField(
+        ptsStaffMaxApproveRaw,
+        0,
+        10000,
+        'سقف اعتماد الجوائز للموظف (نقطة)'
+      );
+      const monthlyRewardBudgetEgp = parseField(
+        ptsMonthlyBudgetRaw,
+        0,
+        1000000,
+        'الميزانية الشهرية للجوائز (ج.م)'
+      );
+
+      setSavingPoints(true);
+      const res = await updatePointsSettings(adminProfile, {
+        enabled: ptsEnabled,
+        minStayMinutes,
+        pointsPerVisit,
+        weeklyConsistency3Bonus,
+        weeklyConsistency5Bonus,
+        streak7Bonus,
+        streak30Bonus,
+        streak60Bonus,
+        streak100Bonus,
+        firstVisitBonus,
+        offPeakBonusEnabled: ptsOffPeakEnabled,
+        offPeakBonusPoints,
+        offPeakStartHour,
+        offPeakEndHour,
+        monthlyCap,
+        silverThreshold,
+        goldThreshold,
+        platinumThreshold,
+        staffMaxRewardApprovePoints,
+        monthlyRewardBudgetEgp,
+        top1Prize: ptsTop1Prize,
+        top2Prize: ptsTop2Prize,
+        top3Prize: ptsTop3Prize,
+      });
+
+      setPointsSaved(
+        res.queuedOffline
+          ? 'تم حفظ إعدادات النقاط والجوائز محلياً (سيتم التزامن فور عودة الإنترنت).'
+          : 'تم حفظ إعدادات محرك النقاط والمستويات والجوائز وتوثيقها في سجل التدقيق بنجاح.'
+      );
+    } catch (err) {
+      setPointsError(err instanceof Error ? err.message : translateFirebaseAuthError(err).message);
+    } finally {
+      setSavingPoints(false);
+    }
+  };
 
   const handleCaptureCurrentLocation = () => {
     setGpsStatus(null);
@@ -1055,7 +1304,536 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
         </div>
       </form>
 
-      {/* 6. Admin-only Full Backup & All-Summaries Maintenance (outside form) */}
+      {/* 6. Points Engine, Loyalty Levels & Rewards Settings (Admin-only, outside main form) */}
+      {adminProfile.role === 'admin' && (
+        <section className="rounded-xl border border-[#C9A84C]/35 bg-[#0b0b0d] p-4 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-900 pb-3">
+            <div className="flex items-start gap-2.5">
+              <Award className="w-5 h-5 text-[#C9A84C] shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-base font-extrabold text-[#C9A84C]">
+                  6. محرك النقاط والمستويات والجوائز
+                </h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  تُحتسب النقاط تلقائياً فقط من الحضور الموثق عند الخروج (مرة واحدة يومياً)، ولا تُمنح للزيارات المغلقة تلقائياً إلا بموافقة إدارية.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={loadingPointsSettings || savingPoints}
+                onClick={handleResetPointsDefaults}
+                className="min-h-[38px] px-3 rounded-lg border border-zinc-800 text-xs text-zinc-300 hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>استعادة القيم الافتراضية</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={loadingPointsSettings || savingPoints}
+                onClick={() => setPtsEnabled((v) => !v)}
+                aria-pressed={ptsEnabled}
+                className={`min-h-[40px] px-4 rounded-xl border text-xs font-extrabold transition cursor-pointer disabled:opacity-50 ${
+                  ptsEnabled
+                    ? 'border-emerald-500/60 bg-emerald-950/50 text-emerald-300'
+                    : 'border-[#A52A2A]/70 bg-[#A52A2A]/20 text-red-200'
+                }`}
+              >
+                {ptsEnabled ? 'نظام النقاط مفعّل' : 'نظام النقاط متوقف (تفعيل)'}
+              </button>
+            </div>
+          </div>
+
+          {pointsError && (
+            <div className="rounded-xl border border-[#A52A2A] bg-[#A52A2A]/15 p-3.5 flex items-start gap-2.5 text-xs sm:text-sm text-red-200">
+              <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0 mt-0.5" />
+              <span>{pointsError}</span>
+            </div>
+          )}
+
+          {pointsSaved && (
+            <div className="rounded-xl border border-emerald-700/60 bg-emerald-950/40 p-3.5 flex items-center gap-2.5 text-xs sm:text-sm text-emerald-200">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>{pointsSaved}</span>
+            </div>
+          )}
+
+          {loadingPointsSettings ? (
+            <div className="rounded-xl border border-zinc-900 bg-black/60 p-6 flex items-center justify-center gap-2.5 text-xs text-zinc-400">
+              <Loader2 className="w-4 h-4 text-[#C9A84C] animate-spin" />
+              <span>جارٍ تحميل إعدادات نظام النقاط...</span>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* Visit & Monthly Cap */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="pts-per-visit" className="block text-[11px] font-semibold text-zinc-300">
+                    نقاط الزيارة الواحدة
+                  </label>
+                  <input
+                    id="pts-per-visit"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={ptsPerVisitRaw}
+                    onChange={(e) => setPtsPerVisitRaw(e.target.value)}
+                    className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                  />
+                  <p className="text-[10px] text-zinc-500">1 إلى 500 نقطة</p>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="pts-min-stay" className="block text-[11px] font-semibold text-zinc-300">
+                    الحد الأدنى للبقاء (دقيقة)
+                  </label>
+                  <input
+                    id="pts-min-stay"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={ptsMinStayRaw}
+                    onChange={(e) => setPtsMinStayRaw(e.target.value)}
+                    className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                  />
+                  <p className="text-[10px] text-zinc-500">0 إلى 240 دقيقة قبل الخروج</p>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="pts-first-visit" className="block text-[11px] font-semibold text-zinc-300">
+                    مكافأة الزيارة الأولى
+                  </label>
+                  <input
+                    id="pts-first-visit"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={ptsFirstVisitRaw}
+                    onChange={(e) => setPtsFirstVisitRaw(e.target.value)}
+                    className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                  />
+                  <p className="text-[10px] text-zinc-500">0 إلى 500 نقطة (مرة واحدة)</p>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="pts-monthly-cap" className="block text-[11px] font-semibold text-zinc-300">
+                    السقف الشهري للنقاط
+                  </label>
+                  <input
+                    id="pts-monthly-cap"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={ptsMonthlyCapRaw}
+                    onChange={(e) => setPtsMonthlyCapRaw(e.target.value)}
+                    className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                  />
+                  <p className="text-[10px] text-zinc-500">50 إلى 10000 نقطة / شهر</p>
+                </div>
+              </div>
+
+              {/* Weekly Consistency & Streak Milestones */}
+              <div className="rounded-xl border border-zinc-900 bg-black/60 p-4 space-y-3">
+                <p className="text-xs font-bold text-zinc-200">
+                  مكافآت الانتظام الأسبوعي وسلاسل الحضور المتواصل
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="pts-week3" className="block text-[11px] font-semibold text-zinc-400">
+                      انتظام 3+ زيارات أسبوعياً
+                    </label>
+                    <input
+                      id="pts-week3"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={ptsWeekly3Raw}
+                      onChange={(e) => setPtsWeekly3Raw(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="pts-week5" className="block text-[11px] font-semibold text-zinc-400">
+                      انتظام 5+ زيارات أسبوعياً
+                    </label>
+                    <input
+                      id="pts-week5"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={ptsWeekly5Raw}
+                      onChange={(e) => setPtsWeekly5Raw(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="pts-streak7" className="block text-[11px] font-semibold text-zinc-400">
+                      مكافأة سلسلة 7 أيام
+                    </label>
+                    <input
+                      id="pts-streak7"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={ptsStreak7Raw}
+                      onChange={(e) => setPtsStreak7Raw(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="pts-streak30" className="block text-[11px] font-semibold text-zinc-400">
+                      مكافأة سلسلة 30 يوماً
+                    </label>
+                    <input
+                      id="pts-streak30"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={ptsStreak30Raw}
+                      onChange={(e) => setPtsStreak30Raw(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="pts-streak60" className="block text-[11px] font-semibold text-zinc-400">
+                      مكافأة سلسلة 60 يوماً
+                    </label>
+                    <input
+                      id="pts-streak60"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={ptsStreak60Raw}
+                      onChange={(e) => setPtsStreak60Raw(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label htmlFor="pts-streak100" className="block text-[11px] font-semibold text-zinc-400">
+                      مكافأة سلسلة 100 يوم
+                    </label>
+                    <input
+                      id="pts-streak100"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={ptsStreak100Raw}
+                      onChange={(e) => setPtsStreak100Raw(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Optional Off-Peak / Early Bird Bonus */}
+              <div className="rounded-xl border border-zinc-900 bg-black/60 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-zinc-200">
+                      مكافأة أوقات الهدوء / الصباح المبكر (اختياري)
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      تشجيع الأعضاء على التدريب خارج ساعات الذروة بتوقيت القاهرة (0–23).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPtsOffPeakEnabled((v) => !v)}
+                    aria-pressed={ptsOffPeakEnabled}
+                    className={`min-h-[38px] px-3.5 rounded-lg border text-xs font-bold cursor-pointer ${
+                      ptsOffPeakEnabled
+                        ? 'border-emerald-500/60 bg-emerald-950/50 text-emerald-300'
+                        : 'border-zinc-800 bg-black text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {ptsOffPeakEnabled ? 'مفعّلة' : 'متوقفة (تفعيل)'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="pts-offpeak-bonus" className="block text-[11px] font-semibold text-zinc-400">
+                      نقاط المكافأة الإضافية
+                    </label>
+                    <input
+                      id="pts-offpeak-bonus"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={ptsOffPeakPointsRaw}
+                      onChange={(e) => setPtsOffPeakPointsRaw(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="pts-offpeak-start" className="block text-[11px] font-semibold text-zinc-400">
+                      من الساعة (0–23)
+                    </label>
+                    <input
+                      id="pts-offpeak-start"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={ptsOffPeakStartRaw}
+                      onChange={(e) => setPtsOffPeakStartRaw(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="pts-offpeak-end" className="block text-[11px] font-semibold text-zinc-400">
+                      إلى الساعة (0–23)
+                    </label>
+                    <input
+                      id="pts-offpeak-end"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={ptsOffPeakEndRaw}
+                      onChange={(e) => setPtsOffPeakEndRaw(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Levels & Budget Caps */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="rounded-xl border border-zinc-900 bg-black/60 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-zinc-200">
+                    <Trophy className="w-4 h-4 text-[#C9A84C]" />
+                    <span>عتبات مستويات الولاء (بإجمالي النقاط المكتسبة)</span>
+                  </div>
+                  <p className="text-[11px] text-zinc-500">
+                    المستوى البرونزي يبدأ تلقائياً من 0 نقطة.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <label htmlFor="pts-silver" className="block text-[11px] font-semibold text-zinc-300">
+                        فضي (Silver)
+                      </label>
+                      <input
+                        id="pts-silver"
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        value={ptsSilverRaw}
+                        onChange={(e) => setPtsSilverRaw(e.target.value)}
+                        className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="pts-gold" className="block text-[11px] font-semibold text-[#C9A84C]">
+                        ذهبي (Gold)
+                      </label>
+                      <input
+                        id="pts-gold"
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        value={ptsGoldRaw}
+                        onChange={(e) => setPtsGoldRaw(e.target.value)}
+                        className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="pts-platinum" className="block text-[11px] font-semibold text-cyan-300">
+                        بلاتيني (Platinum)
+                      </label>
+                      <input
+                        id="pts-platinum"
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        value={ptsPlatinumRaw}
+                        onChange={(e) => setPtsPlatinumRaw(e.target.value)}
+                        className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-zinc-900 bg-black/60 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-bold text-zinc-200">
+                    <Gift className="w-4 h-4 text-[#C9A84C]" />
+                    <span>سقف صلاحيات الاستقبال وميزانية الجوائز</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label htmlFor="pts-staff-cap" className="block text-[11px] font-semibold text-zinc-300">
+                        سقف اعتماد الموظف (بالنقاط)
+                      </label>
+                      <input
+                        id="pts-staff-cap"
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        value={ptsStaffMaxApproveRaw}
+                        onChange={(e) => setPtsStaffMaxApproveRaw(e.target.value)}
+                        className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                      />
+                      <p className="text-[10px] text-zinc-500">الجوائز الأعلى تتطلب اعتماد المدير</p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="pts-budget" className="block text-[11px] font-semibold text-zinc-300">
+                        الميزانية الشهرية للجوائز (ج.م)
+                      </label>
+                      <input
+                        id="pts-budget"
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        value={ptsMonthlyBudgetRaw}
+                        onChange={(e) => setPtsMonthlyBudgetRaw(e.target.value)}
+                        className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+                      />
+                      <p className="text-[10px] text-zinc-500">تظهر تنبيهات عند تجاوز الميزانية</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Monthly Top-3 Prizes */}
+              <div className="rounded-xl border border-zinc-900 bg-black/60 p-4 space-y-3">
+                <p className="text-xs font-bold text-zinc-200">
+                  جوائز المراكز الثلاثة الأولى في لوحة الشرف الشهرية
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label htmlFor="pts-prize1" className="block text-[11px] font-semibold text-[#C9A84C]">
+                      جائزة المركز الأول
+                    </label>
+                    <input
+                      id="pts-prize1"
+                      type="text"
+                      maxLength={120}
+                      value={ptsTop1Prize}
+                      onChange={(e) => setPtsTop1Prize(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-xs sm:text-sm text-white focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="pts-prize2" className="block text-[11px] font-semibold text-zinc-300">
+                      جائزة المركز الثاني
+                    </label>
+                    <input
+                      id="pts-prize2"
+                      type="text"
+                      maxLength={120}
+                      value={ptsTop2Prize}
+                      onChange={(e) => setPtsTop2Prize(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-xs sm:text-sm text-white focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="pts-prize3" className="block text-[11px] font-semibold text-amber-400">
+                      جائزة المركز الثالث
+                    </label>
+                    <input
+                      id="pts-prize3"
+                      type="text"
+                      maxLength={120}
+                      value={ptsTop3Prize}
+                      onChange={(e) => setPtsTop3Prize(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-xs sm:text-sm text-white focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  disabled={rebuildingPoints || loadingPointsSettings}
+                  onClick={() => setPtsConfirmRebuild((v) => !v)}
+                  className="min-h-[42px] px-4 rounded-xl border border-zinc-800 bg-black text-xs font-bold text-zinc-200 hover:border-[#C9A84C] hover:text-[#C9A84C] disabled:opacity-50 inline-flex items-center gap-2 cursor-pointer"
+                >
+                  {rebuildingPoints ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Wrench className="w-4 h-4 text-[#C9A84C]" />
+                  )}
+                  <span>إعادة بناء ملخصات النقاط من السجل</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={savingPoints || loadingPointsSettings}
+                  onClick={() => void handleSavePointsSettings()}
+                  className="min-h-[44px] px-5 rounded-xl bg-[#C9A84C] text-black font-extrabold text-sm hover:bg-[#d8ba63] disabled:opacity-60 inline-flex items-center gap-2 cursor-pointer"
+                >
+                  {savingPoints ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Save className="w-4 h-4" />
+                  )}
+                  <span>{savingPoints ? 'جارٍ حفظ نظام النقاط...' : 'حفظ إعدادات النقاط والجوائز'}</span>
+                </button>
+              </div>
+
+              {ptsConfirmRebuild && (
+                <div className="rounded-xl border border-[#C9A84C]/50 bg-black p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="text-xs sm:text-sm font-extrabold text-white">
+                      تأكيد مراجعة وإعادة بناء ملخصات النقاط والمستويات لكل الأعضاء؟
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      سيتم احتساب الرصيد، النقاط الشهرية، الإجمالي التراكمي، والمستوى من سجل النقاط المصدري وتوثيق العملية في سجل التدقيق.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={rebuildingPoints}
+                      onClick={() => setPtsConfirmRebuild(false)}
+                      className="min-h-[38px] px-3.5 rounded-lg border border-zinc-800 text-xs font-bold text-zinc-300 hover:text-white cursor-pointer"
+                    >
+                      إلغاء
+                    </button>
+                    <button
+                      type="button"
+                      disabled={rebuildingPoints}
+                      onClick={async () => {
+                        setPtsConfirmRebuild(false);
+                        setPointsError(null);
+                        setPointsSaved(null);
+                        setRebuildingPoints(true);
+                        try {
+                          const res = await rebuildAllPointsSummariesFromLedger(adminProfile);
+                          setPointsSaved(
+                            `تمت مراجعة ${res.totalLedgerEntries} حركة وإعادة بناء ملخصات ${res.rebuiltCount} عضو (تم تصحيح ${res.mismatchesFixed} اختلاف).`
+                          );
+                        } catch (err) {
+                          setPointsError(
+                            err instanceof Error
+                              ? err.message
+                              : 'تعذر إعادة بناء ملخصات النقاط.'
+                          );
+                        } finally {
+                          setRebuildingPoints(false);
+                        }
+                      }}
+                      className="min-h-[38px] px-4 rounded-lg bg-[#C9A84C] text-black text-xs font-extrabold hover:bg-[#d8ba63] cursor-pointer"
+                    >
+                      تأكيد وإعادة البناء
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 7. Admin-only Full Backup & All-Summaries Maintenance (outside form) */}
       {adminProfile.role === 'admin' && (
         <section className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-900 pb-3">
@@ -1063,7 +1841,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
               <DatabaseBackup className="w-5 h-5 text-[#C9A84C] shrink-0 mt-0.5" />
               <div>
                 <h2 className="text-base font-extrabold text-[#C9A84C]">
-                  6. النسخ الاحتياطي الشامل وإعادة بناء الملخصات
+                  7. النسخ الاحتياطي الشامل وإعادة بناء الملخصات
                 </h2>
                 <p className="text-xs text-zinc-400 mt-0.5">
                   تصدير نسخة احتياطية كاملة (JSON أو Excel) وإعادة احتساب ملخصات المالية والحضور والتشغيل من السجلات المصدرية.

@@ -52,7 +52,7 @@ interface NotificationsViewProps {
 }
 
 type NotificationsSectionTab = 'inbox' | 'announcements' | 'manage';
-type InboxFilter = 'all' | 'unread' | 'coach_message' | 'ops_finance' | 'announcement';
+type InboxFilter = 'all' | 'unread' | 'points_rewards' | 'coach_message' | 'ops_finance' | 'announcement';
 type AlertFilter = 'all' | 'expiring' | 'debt';
 
 function addDaysCairoKey(dateKey: string, days: number): string {
@@ -83,12 +83,16 @@ function getNotifTypeBadgeStyle(type: NotificationType): string {
     case 'debt_due':
       return 'bg-[#A52A2A]/25 text-red-200 border-[#A52A2A]/50';
     case 'subscription_expiring':
+    case 'voucher_expiring':
       return 'bg-amber-500/15 text-amber-200 border-amber-500/35';
     case 'class_change':
       return 'bg-sky-500/15 text-sky-200 border-sky-500/35';
     case 'coach_message':
+    case 'reward_status':
       return 'bg-emerald-500/15 text-emerald-200 border-emerald-500/35';
     case 'announcement':
+    case 'points_earned':
+    case 'level_up':
       return 'bg-[#C9A84C]/20 text-[#C9A84C] border-[#C9A84C]/40';
     default:
       return 'bg-zinc-800 text-zinc-200 border-zinc-700';
@@ -108,6 +112,8 @@ function isValidTargetTab(tab: string): tab is Phase1Tab {
     'reports',
     'exercises',
     'community',
+    'rewards',
+    'joinRequests',
     'sports',
     'plans',
     'users',
@@ -213,6 +219,14 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
   const filteredNotifications = useMemo(() => {
     return notifications.filter((n) => {
       if (inboxFilter === 'unread') return !n.isRead;
+      if (inboxFilter === 'points_rewards') {
+        return (
+          n.type === 'points_earned' ||
+          n.type === 'level_up' ||
+          n.type === 'reward_status' ||
+          n.type === 'voucher_expiring'
+        );
+      }
       if (inboxFilter === 'coach_message') return n.type === 'coach_message';
       if (inboxFilter === 'ops_finance') {
         return (
@@ -527,6 +541,7 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
               [
                 { id: 'all', label: `الكل (${notifications.length})` },
                 { id: 'unread', label: `غير المقروء (${unreadCount})` },
+                { id: 'points_rewards', label: 'النقاط والمكافآت' },
                 { id: 'coach_message', label: 'رسائل المدربين' },
                 { id: 'ops_finance', label: 'الحصص والاشتراكات' },
                 { id: 'announcement', label: 'الإعلانات' },

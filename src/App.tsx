@@ -8,6 +8,7 @@ import {
   Contact,
   CreditCard,
   Dumbbell,
+  Gift,
   LayoutDashboard,
   LogOut,
   MoreHorizontal,
@@ -82,6 +83,9 @@ const ExerciseLibraryView = lazy(() =>
 );
 const CommunityView = lazy(() =>
   import('./components/CommunityView').then((m) => ({ default: m.CommunityView }))
+);
+const RewardsView = lazy(() =>
+  import('./components/RewardsView').then((m) => ({ default: m.RewardsView }))
 );
 const SportsView = lazy(() =>
   import('./components/SportsView').then((m) => ({ default: m.SportsView }))
@@ -186,6 +190,9 @@ const WorkspaceShell: React.FC = () => {
     items.push(
       { id: 'exercises', label: 'التمارين', icon: Video },
       { id: 'community', label: 'التحديات', icon: Trophy },
+      ...(userProfile.role !== 'coach'
+        ? [{ id: 'rewards' as Phase1Tab, label: 'المكافآت', icon: Gift }]
+        : []),
       { id: 'sports', label: 'الأنشطة', icon: Dumbbell },
       { id: 'plans', label: 'الباقات', icon: Ticket },
       { id: 'notifications', label: 'الإشعارات', icon: Bell }
@@ -475,6 +482,12 @@ const WorkspaceShell: React.FC = () => {
               )}
             {safeTab === 'exercises' && <ExerciseLibraryView currentUser={userProfile} />}
             {safeTab === 'community' && <CommunityView currentUser={userProfile} />}
+            {safeTab === 'rewards' && userProfile.role !== 'coach' && (
+              <RewardsView
+                currentUser={userProfile}
+                onDataChanged={() => setSummaryVersion((v) => v + 1)}
+              />
+            )}
             {safeTab === 'sports' && <SportsView currentUser={userProfile} />}
             {safeTab === 'plans' && <PlansView currentUser={userProfile} />}
             {safeTab === 'users' && userProfile.role !== 'trainee' && (

@@ -28,10 +28,18 @@ import {
   type ExerciseItem,
   type GymCrowdStatus,
   type GymCrowdSummary,
+  type HallOfFameLeader,
+  type HallOfFameSummary,
   type LeaderboardEntry,
+  type LeaderboardMonthlySummary,
+  type LeaderboardRankItem,
+  type MemberPointsSummary,
   type MuscleGroup,
+  type PointsLevel,
+  type PointsSettings,
 } from '../types/gym';
 import { getCairoTodayKey, normalizeSearchText } from '../utils/validation';
+import { computeMemberLevel, getPointsSettings } from './pointsService';
 
 // ============================================================================
 // 1. Cairo Time Helpers & Safe Video URL Parser
@@ -422,8 +430,32 @@ export async function updateGymCrowdSettings(
 }
 
 // ============================================================================
-// 4. Opt-In Monthly Leaderboard (Privacy-First, Zero PII Exposure)
+// 4. Opt-In Monthly Leaderboards (3 Boards + Hall of Fame, Low Reads, Zero PII)
 // ============================================================================
+
+export type LeaderboardBoardType =
+  | 'mostPoints'
+  | 'mostVisits'
+  | 'bestConsistency'
+  | 'hallOfFame';
+
+export const DEFAULT_MONTHLY_GOAL_VISITS = 12;
+
+export function clampMonthlyGoalVisits(val?: number): number {
+  const num = Math.round(Number(val ?? DEFAULT_MONTHLY_GOAL_VISITS));
+  if (!Number.isFinite(num)) return DEFAULT_MONTHLY_GOAL_VISITS;
+  return Math.min(31, Math.max(4, num));
+}
+
+export function computeMonthlyConsistencyPct(
+  monthlyCheckIns: number,
+  monthlyGoalVisits: number
+): number {
+  const visits = Math.max(0, Math.round(monthlyCheckIns));
+  if (visits <= 0) return 0;
+  const goal = clampMonthlyGoalVisits(monthlyGoalVisits);
+  return Math.min(100, Math.max(0, Math.round((visits / goal) * 100)));
+}
 
 /**
  * Exposes only first name or username nickname on the opt-in leaderboard
@@ -438,6 +470,19 @@ export function getLeaderboardDisplayName(fullName?: string, username?: string):
   return (nick.length >= 2 ? nick : `${nick}_`).slice(0, 60);
 }
 
+export async function getOwnLeaderboardEntry(uid: string): Promise<LeaderboardEntry | null> {
+  try {
+    const snap = await getDoc(doc(db, 'leaderboardEntries', uid));
+    if (!snap.exists()) return null;
+    return {
+      ...(snap.data() as LeaderboardEntry),
+      memberId: snap.id,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function syncOwnLeaderboardEntry(
   user: UserAccount,
   stats: {
@@ -446,19 +491,83 @@ export async function syncOwnLeaderboardEntry(
     currentStreakDays: number;
     totalCheckIns: number;
     badgesCount: number;
+    monthlyGoalVisits?: number;
+    monthlyPoints?: number;
+    lifetimePoints?: number;
+    level?: PointsLevel;
   }
-): Promise<void> {
+): Promise<LeaderboardEntry> {
   const monthKey = getCairoTodayKey().slice(0, 7);
+
+  // Read verified points summary & existing goal preference so client sync never violates summary caps
+  const [summarySnap, existingEntrySnap] = await Promise.all([
+    getDoc(doc(db, 'memberPointsSummary', user.uid)).catch(() => null),
+    stats.monthlyGoalVisits === undefined
+      ? getDoc(doc(db, 'leaderboardEntries', user.uid)).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const summary =
+    summarySnap && summarySnap.exists() ? (summarySnap.data() as MemberPointsSummary) : null;
+  const existingEntry =
+    existingEntrySnap && existingEntrySnap.exists()
+      ? (existingEntrySnap.data() as LeaderboardEntry)
+      : null;
+
+  const totalCheckIns = Math.min(100000, Math.max(0, Math.round(stats.totalCheckIns)));
+  const monthlyCheckIns = Math.min(
+    62,
+    totalCheckIns,
+    Math.max(0, Math.round(stats.monthlyCheckIns))
+  );
+  const currentStreakDays = Math.min(3650, Math.max(0, Math.round(stats.currentStreakDays)));
+  const badgesCount = Math.min(20, Math.max(0, Math.round(stats.badgesCount)));
+
+  const monthlyGoalVisits = clampMonthlyGoalVisits(
+    stats.monthlyGoalVisits ?? existingEntry?.monthlyGoalVisits ?? DEFAULT_MONTHLY_GOAL_VISITS
+  );
+  const monthlyConsistencyPct = computeMonthlyConsistencyPct(
+    monthlyCheckIns,
+    monthlyGoalVisits
+  );
+
+  // Anti-forgery cap: never exceed verified memberPointsSummary totals
+  const verifiedMonthlyMax = summary
+    ? summary.monthKey === monthKey
+      ? Math.max(0, summary.monthlyPoints)
+      : 0
+    : 0;
+  const verifiedLifetimeMax = summary ? Math.max(0, summary.lifetimePoints) : 0;
+
+  const rawMonthlyPoints =
+    stats.monthlyPoints !== undefined
+      ? Math.max(0, Math.round(stats.monthlyPoints))
+      : verifiedMonthlyMax;
+  const rawLifetimePoints =
+    stats.lifetimePoints !== undefined
+      ? Math.max(0, Math.round(stats.lifetimePoints))
+      : verifiedLifetimeMax;
+
+  const monthlyPoints = Math.min(50000, verifiedMonthlyMax, rawMonthlyPoints);
+  const lifetimePoints = Math.min(10000000, verifiedLifetimeMax, rawLifetimePoints);
+  const level: PointsLevel = summary?.level ?? stats.level ?? 'bronze';
+
+  const displayName = getLeaderboardDisplayName(user.fullName, user.username);
   const payload = {
     memberId: user.uid,
-    displayName: getLeaderboardDisplayName(user.fullName, user.username),
+    displayName,
     photoUrl: user.photoUrl || '',
     optedIn: Boolean(stats.optedIn),
     monthKey,
-    monthlyCheckIns: Math.min(62, Math.max(0, Math.round(stats.monthlyCheckIns))),
-    currentStreakDays: Math.min(3650, Math.max(0, Math.round(stats.currentStreakDays))),
-    totalCheckIns: Math.min(100000, Math.max(0, Math.round(stats.totalCheckIns))),
-    badgesCount: Math.min(20, Math.max(0, Math.round(stats.badgesCount))),
+    monthlyCheckIns,
+    currentStreakDays,
+    totalCheckIns,
+    badgesCount,
+    monthlyPoints,
+    monthlyGoalVisits,
+    monthlyConsistencyPct,
+    lifetimePoints,
+    level,
     updatedAt: serverTimestamp(),
   };
 
@@ -470,10 +579,416 @@ export async function syncOwnLeaderboardEntry(
       OperationType.WRITE,
       `leaderboardEntries/${user.uid}`
     );
+    return {
+      ...payload,
+      updatedAt: null,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `leaderboardEntries/${user.uid}`);
     throw error;
   }
+}
+
+export async function getMonthlyLeaderboardSummary(
+  monthKey: string = getCairoTodayKey().slice(0, 7)
+): Promise<{ summary: LeaderboardMonthlySummary | null; fromCache: boolean }> {
+  try {
+    const snap = await getDoc(doc(db, 'leaderboardMonthly', monthKey));
+    if (!snap.exists()) {
+      return { summary: null, fromCache: snap.metadata.fromCache };
+    }
+    const data = snap.data() as LeaderboardMonthlySummary;
+    return {
+      summary: {
+        ...data,
+        monthKey: snap.id,
+        mostVisits: Array.isArray(data.mostVisits) ? data.mostVisits : [],
+        mostPoints: Array.isArray(data.mostPoints) ? data.mostPoints : [],
+        bestConsistency: Array.isArray(data.bestConsistency) ? data.bestConsistency : [],
+      },
+      fromCache: snap.metadata.fromCache,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, `leaderboardMonthly/${monthKey}`);
+    throw error;
+  }
+}
+
+export async function getHallOfFameSummary(): Promise<{
+  summary: HallOfFameSummary | null;
+  fromCache: boolean;
+}> {
+  try {
+    const snap = await getDoc(doc(db, 'summary', 'hallOfFame'));
+    if (!snap.exists()) {
+      return { summary: null, fromCache: snap.metadata.fromCache };
+    }
+    const data = snap.data() as HallOfFameSummary;
+    return {
+      summary: {
+        ...data,
+        leaders: Array.isArray(data.leaders) ? data.leaders : [],
+      },
+      fromCache: snap.metadata.fromCache,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, 'summary/hallOfFame');
+    throw error;
+  }
+}
+
+export async function listAvailableLeaderboardMonths(
+  maxMonths: number = 12
+): Promise<string[]> {
+  const currentMonth = getCairoTodayKey().slice(0, 7);
+  const set = new Set<string>([currentMonth]);
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'leaderboardMonthly'),
+        orderBy('monthKey', 'desc'),
+        limit(Math.min(24, Math.max(1, Math.floor(maxMonths))))
+      )
+    );
+    snap.docs.forEach((d) => {
+      if (/^[0-9]{4}-[0-9]{2}$/.test(d.id)) {
+        set.add(d.id);
+      }
+    });
+  } catch {
+    // Non-blocking: at least current month is always selectable
+  }
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
+}
+
+export function buildLeaderboardAggregatesFromData(
+  entries: LeaderboardEntry[],
+  monthKey: string,
+  settings: Partial<PointsSettings> | null | undefined,
+  summaryMap?: Map<string, MemberPointsSummary>,
+  prizesOverride?: { prizeTop1?: string; prizeTop2?: string; prizeTop3?: string }
+): {
+  monthly: Omit<LeaderboardMonthlySummary, 'updatedAt' | 'updatedBy'>;
+  hallOfFameLeaders: HallOfFameLeader[];
+} {
+  const optedInEntries = entries.filter((e) => e.optedIn === true);
+
+  interface NormalizedBoardCandidate {
+    memberId: string;
+    displayName: string;
+    photoUrl: string;
+    monthlyCheckIns: number;
+    currentStreakDays: number;
+    totalCheckIns: number;
+    monthlyPoints: number;
+    monthlyGoalVisits: number;
+    monthlyConsistencyPct: number;
+    lifetimePoints: number;
+    level: PointsLevel;
+  }
+
+  const normalized: NormalizedBoardCandidate[] = optedInEntries.map((entry) => {
+    const sum = summaryMap?.get(entry.memberId);
+    const isSameMonth = entry.monthKey === monthKey;
+    const monthlyCheckIns = isSameMonth ? Math.max(0, entry.monthlyCheckIns || 0) : 0;
+    const monthlyPoints =
+      sum && sum.monthKey === monthKey
+        ? Math.max(0, sum.monthlyPoints || 0)
+        : isSameMonth
+          ? Math.max(0, entry.monthlyPoints || 0)
+          : 0;
+    const lifetimePoints = sum
+      ? Math.max(sum.lifetimePoints || 0, entry.lifetimePoints || 0)
+      : Math.max(0, entry.lifetimePoints || 0);
+    const level: PointsLevel =
+      sum?.level ?? entry.level ?? computeMemberLevel(lifetimePoints, settings);
+    const monthlyGoalVisits = clampMonthlyGoalVisits(entry.monthlyGoalVisits);
+    const monthlyConsistencyPct = computeMonthlyConsistencyPct(
+      monthlyCheckIns,
+      monthlyGoalVisits
+    );
+
+    return {
+      memberId: entry.memberId,
+      displayName: (entry.displayName || 'بطل').trim().slice(0, 60),
+      photoUrl: entry.photoUrl || '',
+      monthlyCheckIns,
+      currentStreakDays: Math.max(0, entry.currentStreakDays || 0),
+      totalCheckIns: Math.max(0, entry.totalCheckIns || 0),
+      monthlyPoints,
+      monthlyGoalVisits,
+      monthlyConsistencyPct,
+      lifetimePoints,
+      level,
+    };
+  });
+
+  const mostVisits: LeaderboardRankItem[] = normalized
+    .filter((c) => c.monthlyCheckIns > 0)
+    .sort((a, b) => {
+      if (b.monthlyCheckIns !== a.monthlyCheckIns) return b.monthlyCheckIns - a.monthlyCheckIns;
+      if (b.currentStreakDays !== a.currentStreakDays) {
+        return b.currentStreakDays - a.currentStreakDays;
+      }
+      return b.totalCheckIns - a.totalCheckIns;
+    })
+    .slice(0, 50)
+    .map((c) => ({
+      memberId: c.memberId,
+      displayName: c.displayName,
+      photoUrl: c.photoUrl,
+      value: c.monthlyCheckIns,
+      secondaryValue: c.currentStreakDays,
+      level: c.level,
+    }));
+
+  const mostPoints: LeaderboardRankItem[] = normalized
+    .filter((c) => c.monthlyPoints > 0)
+    .sort((a, b) => {
+      if (b.monthlyPoints !== a.monthlyPoints) return b.monthlyPoints - a.monthlyPoints;
+      if (b.monthlyCheckIns !== a.monthlyCheckIns) return b.monthlyCheckIns - a.monthlyCheckIns;
+      return b.lifetimePoints - a.lifetimePoints;
+    })
+    .slice(0, 50)
+    .map((c) => ({
+      memberId: c.memberId,
+      displayName: c.displayName,
+      photoUrl: c.photoUrl,
+      value: c.monthlyPoints,
+      secondaryValue: c.monthlyCheckIns,
+      level: c.level,
+    }));
+
+  const bestConsistency: LeaderboardRankItem[] = normalized
+    .filter((c) => c.monthlyCheckIns >= 1 && c.monthlyConsistencyPct > 0)
+    .sort((a, b) => {
+      if (b.monthlyConsistencyPct !== a.monthlyConsistencyPct) {
+        return b.monthlyConsistencyPct - a.monthlyConsistencyPct;
+      }
+      if (b.monthlyCheckIns !== a.monthlyCheckIns) return b.monthlyCheckIns - a.monthlyCheckIns;
+      return b.currentStreakDays - a.currentStreakDays;
+    })
+    .slice(0, 50)
+    .map((c) => ({
+      memberId: c.memberId,
+      displayName: c.displayName,
+      photoUrl: c.photoUrl,
+      value: c.monthlyConsistencyPct,
+      secondaryValue: c.monthlyGoalVisits,
+      level: c.level,
+    }));
+
+  const hallOfFameLeaders: HallOfFameLeader[] = normalized
+    .filter((c) => c.lifetimePoints > 0 || c.totalCheckIns > 0)
+    .sort((a, b) => {
+      if (b.lifetimePoints !== a.lifetimePoints) return b.lifetimePoints - a.lifetimePoints;
+      if (b.totalCheckIns !== a.totalCheckIns) return b.totalCheckIns - a.totalCheckIns;
+      return b.currentStreakDays - a.currentStreakDays;
+    })
+    .slice(0, 50)
+    .map((c) => ({
+      memberId: c.memberId,
+      displayName: c.displayName,
+      photoUrl: c.photoUrl,
+      lifetimePoints: c.lifetimePoints,
+      totalCheckIns: c.totalCheckIns,
+      currentStreakDays: c.currentStreakDays,
+      level: c.level,
+    }));
+
+  const prizeTop1 = (prizesOverride?.prizeTop1 ?? settings?.top1Prize ?? '')
+    .trim()
+    .slice(0, 120);
+  const prizeTop2 = (prizesOverride?.prizeTop2 ?? settings?.top2Prize ?? '')
+    .trim()
+    .slice(0, 120);
+  const prizeTop3 = (prizesOverride?.prizeTop3 ?? settings?.top3Prize ?? '')
+    .trim()
+    .slice(0, 120);
+
+  return {
+    monthly: {
+      monthKey,
+      prizeTop1,
+      prizeTop2,
+      prizeTop3,
+      mostVisits,
+      mostPoints,
+      bestConsistency,
+      totalOptedInCount: optedInEntries.length,
+    },
+    hallOfFameLeaders,
+  };
+}
+
+/**
+ * Admin/Staff only: rebuilds and publishes the pre-aggregated monthly boards
+ * (/leaderboardMonthly/{monthKey}) and all-time Hall of Fame (/summary/hallOfFame)
+ * strictly from optedIn == true members so trainees read only 1-2 summary docs.
+ */
+export async function refreshMonthlyLeaderboardAndHallOfFame(
+  actor: UserAccount,
+  monthKey: string = getCairoTodayKey().slice(0, 7),
+  prizesOverride?: { prizeTop1?: string; prizeTop2?: string; prizeTop3?: string }
+): Promise<{
+  monthly: LeaderboardMonthlySummary;
+  hallOfFame: HallOfFameSummary;
+  queuedOffline: boolean;
+}> {
+  if (actor.role !== 'admin' && actor.role !== 'staff') {
+    throw new Error('تحديث ونشر لوحات المتصدرين متاح للإدارة والاستقبال فقط.');
+  }
+
+  const currentMonthKey = getCairoTodayKey().slice(0, 7);
+  const [entriesSnap, summariesSnap, cfg, existingMonthlySnap] = await Promise.all([
+    getDocs(
+      query(
+        collection(db, 'leaderboardEntries'),
+        where('optedIn', '==', true),
+        limit(500)
+      )
+    ),
+    getDocs(query(collection(db, 'memberPointsSummary'), limit(500))),
+    getPointsSettings(),
+    getDoc(doc(db, 'leaderboardMonthly', monthKey)).catch(() => null),
+  ]);
+
+  const entries: LeaderboardEntry[] = entriesSnap.docs.map((d) => ({
+    ...(d.data() as LeaderboardEntry),
+    memberId: d.id,
+  }));
+
+  const summaryMap = new Map<string, MemberPointsSummary>();
+  summariesSnap.docs.forEach((d) => {
+    summaryMap.set(d.id, {
+      ...(d.data() as MemberPointsSummary),
+      memberId: d.id,
+    });
+  });
+
+  const existingMonthly =
+    existingMonthlySnap && existingMonthlySnap.exists()
+      ? (existingMonthlySnap.data() as LeaderboardMonthlySummary)
+      : null;
+
+  const resolvedPrizes = {
+    prizeTop1:
+      prizesOverride?.prizeTop1 !== undefined
+        ? prizesOverride.prizeTop1
+        : existingMonthly?.prizeTop1 ?? cfg.top1Prize,
+    prizeTop2:
+      prizesOverride?.prizeTop2 !== undefined
+        ? prizesOverride.prizeTop2
+        : existingMonthly?.prizeTop2 ?? cfg.top2Prize,
+    prizeTop3:
+      prizesOverride?.prizeTop3 !== undefined
+        ? prizesOverride.prizeTop3
+        : existingMonthly?.prizeTop3 ?? cfg.top3Prize,
+  };
+
+  const built = buildLeaderboardAggregatesFromData(
+    entries,
+    monthKey,
+    cfg,
+    summaryMap,
+    resolvedPrizes
+  );
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'leaderboardMonthly', monthKey), {
+    ...built.monthly,
+    updatedAt: serverTimestamp(),
+    updatedBy: actor.uid,
+  });
+
+  // Update all-time Hall of Fame whenever refreshing current month (or if explicitly current)
+  const shouldUpdateHallOfFame = monthKey === currentMonthKey;
+  if (shouldUpdateHallOfFame) {
+    batch.set(doc(db, 'summary', 'hallOfFame'), {
+      leaders: built.hallOfFameLeaders,
+      updatedAt: serverTimestamp(),
+      updatedBy: actor.uid,
+    });
+  }
+
+  const { queuedOffline } = await commitBatchWithSyncState(
+    batch,
+    OperationType.WRITE,
+    `leaderboardMonthly/${monthKey}`
+  );
+
+  return {
+    monthly: {
+      ...built.monthly,
+      updatedAt: null,
+      updatedBy: actor.uid,
+    },
+    hallOfFame: {
+      leaders: built.hallOfFameLeaders,
+      updatedAt: null,
+      updatedBy: actor.uid,
+    },
+    queuedOffline,
+  };
+}
+
+/**
+ * Admin/Staff only: updates top-3 prizes for a specific monthKey.
+ * If the monthly summary exists, preserves rankings (or builds if missing).
+ */
+export async function updateMonthlyLeaderboardPrizes(
+  actor: UserAccount,
+  monthKey: string,
+  prizes: { prizeTop1: string; prizeTop2: string; prizeTop3: string }
+): Promise<{ monthly: LeaderboardMonthlySummary; queuedOffline: boolean }> {
+  if (actor.role !== 'admin' && actor.role !== 'staff') {
+    throw new Error('تعديل جوائز الشهر متاح للإدارة والاستقبال فقط.');
+  }
+
+  const prizeTop1 = prizes.prizeTop1.trim().slice(0, 120);
+  const prizeTop2 = prizes.prizeTop2.trim().slice(0, 120);
+  const prizeTop3 = prizes.prizeTop3.trim().slice(0, 120);
+
+  const existingSnap = await getDoc(doc(db, 'leaderboardMonthly', monthKey));
+  if (!existingSnap.exists()) {
+    const res = await refreshMonthlyLeaderboardAndHallOfFame(actor, monthKey, {
+      prizeTop1,
+      prizeTop2,
+      prizeTop3,
+    });
+    return { monthly: res.monthly, queuedOffline: res.queuedOffline };
+  }
+
+  const existing = existingSnap.data() as LeaderboardMonthlySummary;
+  const payload = {
+    monthKey,
+    prizeTop1,
+    prizeTop2,
+    prizeTop3,
+    mostVisits: Array.isArray(existing.mostVisits) ? existing.mostVisits : [],
+    mostPoints: Array.isArray(existing.mostPoints) ? existing.mostPoints : [],
+    bestConsistency: Array.isArray(existing.bestConsistency) ? existing.bestConsistency : [],
+    totalOptedInCount: Math.max(0, existing.totalOptedInCount || 0),
+    updatedAt: serverTimestamp(),
+    updatedBy: actor.uid,
+  };
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'leaderboardMonthly', monthKey), payload);
+  const { queuedOffline } = await commitBatchWithSyncState(
+    batch,
+    OperationType.WRITE,
+    `leaderboardMonthly/${monthKey}`
+  );
+
+  return {
+    monthly: {
+      ...payload,
+      updatedAt: null,
+      updatedBy: actor.uid,
+    },
+    queuedOffline,
+  };
 }
 
 export async function listMonthlyLeaderboard(

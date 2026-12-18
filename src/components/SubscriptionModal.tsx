@@ -3,7 +3,9 @@ import {
   AlertCircle,
   ArrowUpCircle,
   Calendar,
+  CheckCircle2,
   CreditCard,
+  Gift,
   Percent,
   RefreshCw,
   Search,
@@ -16,6 +18,11 @@ import {
   searchMembersGlobal,
 } from '../services/membersService';
 import { listActivePlansForSelection } from '../services/plansService';
+import {
+  findVoucherByCode,
+  formatRewardBenefitAr,
+  listVouchers,
+} from '../services/rewardsService';
 import {
   addDaysToDateKey,
   computeSubscriptionStatus,
@@ -30,6 +37,7 @@ import {
   type MemberSubscriptionRecord,
   type PaymentMethod,
   type SubscriptionPlan,
+  type VoucherRecord,
 } from '../types/gym';
 import {
   formatEGP,
@@ -86,6 +94,12 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
   const [startDate, setStartDate] = useState(defaultStartDate);
   const [discountType, setDiscountType] = useState<'none' | 'amount' | 'percent'>('none');
   const [discountValueRaw, setDiscountValueRaw] = useState('');
+  const [memberVouchers, setMemberVouchers] = useState<VoucherRecord[]>([]);
+  const [loadingVouchers, setLoadingVouchers] = useState(false);
+  const [appliedVoucher, setAppliedVoucher] = useState<VoucherRecord | null>(null);
+  const [voucherCodeInput, setVoucherCodeInput] = useState('');
+  const [voucherLookupBusy, setVoucherLookupBusy] = useState(false);
+  const [voucherLookupError, setVoucherLookupError] = useState<string | null>(null);
   const [paidNowRaw, setPaidNowRaw] = useState('');
   const [paidTouched, setPaidTouched] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
@@ -156,6 +170,97 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
       window.clearTimeout(timer);
     };
   }, [actorProfile, initialMember, memberSearch]);
+
+  // Load active discount vouchers whenever selectedMember changes
+  useEffect(() => {
+    setAppliedVoucher(null);
+    setVoucherCodeInput('');
+    setVoucherLookupError(null);
+    if (!selectedMember) {
+      setMemberVouchers([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingVouchers(true);
+    void listVouchers(actorProfile, { memberId: selectedMember.id, status: 'active' })
+      .then((list) => {
+        if (cancelled) return;
+        const usable = list.filter(
+          (v) =>
+            v.status === 'active' &&
+            v.expiresAt >= todayKey &&
+            (v.rewardType === 'discount_percent' || v.rewardType === 'discount_amount')
+        );
+        setMemberVouchers(usable);
+      })
+      .catch(() => {
+        if (!cancelled) setMemberVouchers([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingVouchers(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [actorProfile, selectedMember, todayKey]);
+
+  const applyVoucherSelection = (voucher: VoucherRecord | null) => {
+    setVoucherLookupError(null);
+    if (!voucher) {
+      setAppliedVoucher(null);
+      setDiscountType('none');
+      setDiscountValueRaw('');
+      setPaidTouched(false);
+      return;
+    }
+    setAppliedVoucher(voucher);
+    setDiscountType(voucher.rewardType === 'discount_percent' ? 'percent' : 'amount');
+    setDiscountValueRaw(String(voucher.discountValue));
+    setPaidTouched(false);
+  };
+
+  const handleLookupVoucherCode = async () => {
+    if (!selectedMember) {
+      setVoucherLookupError('اختر العضو أولاً قبل تطبيق رمز القسيمة.');
+      return;
+    }
+    const clean = voucherCodeInput.trim().toUpperCase();
+    if (!clean) {
+      setVoucherLookupError('أدخل رمز القسيمة (مثال: LSG-XXXX-YYYY).');
+      return;
+    }
+    setVoucherLookupBusy(true);
+    setVoucherLookupError(null);
+    try {
+      const found = await findVoucherByCode(actorProfile, clean);
+      if (!found) {
+        setVoucherLookupError('لم يتم العثور على قسيمة بهذا الرمز.');
+        return;
+      }
+      if (found.memberId !== selectedMember.id) {
+        setVoucherLookupError(`هذه القسيمة مخصصة للعضو "${found.memberName}" وليس للعضو المحدد.`);
+        return;
+      }
+      if (found.status !== 'active') {
+        setVoucherLookupError('هذه القسيمة مستخدمة أو منتهية أو ملغاة بالفعل.');
+        return;
+      }
+      if (found.expiresAt < todayKey) {
+        setVoucherLookupError(`انتهت صلاحية هذه القسيمة بتاريخ ${found.expiresAt}.`);
+        return;
+      }
+      if (found.rewardType !== 'discount_percent' && found.rewardType !== 'discount_amount') {
+        setVoucherLookupError('هذه القسيمة خاصة بمكافأة عينية أو حصة مجانية ولا تُطبّق كخصم اشتراك.');
+        return;
+      }
+      applyVoucherSelection(found);
+      setVoucherCodeInput('');
+    } catch (err) {
+      setVoucherLookupError(err instanceof Error ? err.message : 'تعذر التحقق من القسيمة.');
+    } finally {
+      setVoucherLookupBusy(false);
+    }
+  };
 
   const selectedPlan = useMemo(
     () => plans.find((p) => p.id === selectedPlanId) || null,
@@ -254,7 +359,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
       setError('نسبة الخصم لا يمكن أن تتجاوز 100%.');
       return;
     }
-    if (discountType === 'amount' && parsedDisc > selectedPlan.priceEgp) {
+    if (!appliedVoucher && discountType === 'amount' && parsedDisc > selectedPlan.priceEgp) {
       setError('مبلغ الخصم لا يمكن أن يتجاوز سعر الباقة.');
       return;
     }
@@ -279,6 +384,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
         paymentMethod,
         notes,
         previousSubscription,
+        appliedVoucher,
       });
       onSaved({ queuedOffline, receiptNumber: result.receiptNumber });
       onClose();
@@ -473,12 +579,101 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
               </div>
             </div>
 
+            {/* Reward Discount Voucher Integration */}
+            {selectedMember && (
+              <div className="rounded-xl border border-[#C9A84C]/30 bg-black/70 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#C9A84C] inline-flex items-center gap-1.5">
+                    <Gift className="w-3.5 h-3.5" />
+                    <span>قسائم خصم المكافآت ({memberVouchers.length} سارية للعضو)</span>
+                  </span>
+                  {appliedVoucher && (
+                    <button
+                      type="button"
+                      onClick={() => applyVoucherSelection(null)}
+                      className="text-[11px] font-bold text-[#e05252] hover:underline cursor-pointer"
+                    >
+                      إزالة القسيمة
+                    </button>
+                  )}
+                </div>
+
+                {appliedVoucher ? (
+                  <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <div className="min-w-0">
+                        <p className="font-bold text-white truncate">
+                          {appliedVoucher.rewardName} · {formatRewardBenefitAr(appliedVoucher)}
+                        </p>
+                        <p className="text-[11px] text-emerald-200 font-mono-num" dir="ltr">
+                          {appliedVoucher.code} · صالح حتى {appliedVoucher.expiresAt}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold text-zinc-300 bg-black/60 px-2 py-1 rounded">
+                      مرجع طلب #{appliedVoucher.redemptionId.slice(0, 8)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      aria-label="اختيار قسيمة خصم للعضو"
+                      disabled={loadingVouchers || memberVouchers.length === 0}
+                      value=""
+                      onChange={(e) => {
+                        const found = memberVouchers.find((v) => v.id === e.target.value) || null;
+                        if (found) applyVoucherSelection(found);
+                      }}
+                      className="min-h-[40px] rounded-lg border border-zinc-800 bg-[#0b0b0d] px-3 text-xs text-white focus:border-[#C9A84C] focus:outline-none disabled:opacity-50"
+                    >
+                      <option value="">
+                        {loadingVouchers
+                          ? 'جارٍ البحث عن قسائم العضو...'
+                          : memberVouchers.length > 0
+                            ? '— اختر قسيمة سارية —'
+                            : 'لا توجد قسائم خصم سارية حالياً'}
+                      </option>
+                      {memberVouchers.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.code} — {formatRewardBenefitAr(v)} (حتى {v.expiresAt})
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={voucherCodeInput}
+                        onChange={(e) => setVoucherCodeInput(e.target.value.toUpperCase())}
+                        placeholder="أو أدخل رمز القسيمة LSG-..."
+                        className="flex-1 min-w-0 min-h-[40px] rounded-lg border border-zinc-800 bg-[#0b0b0d] px-3 text-xs text-white font-mono-num uppercase placeholder-zinc-500 focus:border-[#C9A84C] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={voucherLookupBusy || !voucherCodeInput.trim()}
+                        onClick={() => void handleLookupVoucherCode()}
+                        className="min-h-[40px] px-3 rounded-lg border border-[#C9A84C]/50 bg-[#C9A84C]/15 text-xs font-bold text-[#f3dfb0] hover:bg-[#C9A84C]/25 disabled:opacity-40 cursor-pointer shrink-0"
+                      >
+                        {voucherLookupBusy ? 'فحص...' : 'تطبيق'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {voucherLookupError && (
+                  <p className="text-[11px] text-[#e05252] font-semibold">{voucherLookupError}</p>
+                )}
+              </div>
+            )}
+
             {/* Discount Section */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <span className="text-xs font-semibold text-zinc-300 flex items-center gap-1">
                   <Percent className="w-3.5 h-3.5 text-[#C9A84C]" />
-                  <span>نوع الخصم</span>
+                  <span>نوع الخصم {appliedVoucher ? '(مقفول بالقسيمة)' : ''}</span>
                 </span>
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
@@ -491,12 +686,13 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                     <button
                       key={opt.value}
                       type="button"
+                      disabled={Boolean(appliedVoucher)}
                       onClick={() => {
                         setDiscountType(opt.value);
                         if (opt.value === 'none') setDiscountValueRaw('');
                         setPaidTouched(false);
                       }}
-                      className={`min-h-[42px] rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`min-h-[42px] rounded-lg border text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
                         discountType === opt.value
                           ? 'border-[#C9A84C] bg-[#C9A84C]/15 text-[#f3dfb0]'
                           : 'border-zinc-800 bg-black text-zinc-400 hover:text-white'
@@ -521,7 +717,7 @@ export const SubscriptionModal: React.FC<SubscriptionModalProps> = ({
                   type="text"
                   inputMode="decimal"
                   dir="ltr"
-                  disabled={discountType === 'none'}
+                  disabled={discountType === 'none' || Boolean(appliedVoucher)}
                   value={discountValueRaw}
                   onChange={(e) => {
                     setDiscountValueRaw(e.target.value);

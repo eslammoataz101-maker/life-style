@@ -8,9 +8,13 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Coins,
   CreditCard,
+  Crown,
   Dumbbell,
   Flame,
+  Gift,
+  HelpCircle,
   Home,
   Loader2,
   LogOut,
@@ -21,6 +25,7 @@ import {
   RefreshCw,
   Scale,
   Ticket,
+  Trophy,
   UserCircle,
   Video,
 } from 'lucide-react';
@@ -28,21 +33,41 @@ import type { SystemSettings, UserAccount } from '../types/auth';
 import {
   BOOKING_STATUS_LABELS_AR,
   PAYMENT_METHOD_LABELS_AR,
+  POINTS_LEVEL_LABELS_AR,
   SUBSCRIPTION_STATUS_LABELS_AR,
   type ClassBooking,
   type InstallmentRecord,
+  type LeaderboardMonthlySummary,
+  type MemberPointsSummary,
+  type PointsSettings,
+  type VoucherRecord,
 } from '../types/gym';
 import {
   loadTraineePortalData,
   type TraineePortalSnapshot,
 } from '../services/attendanceService';
-import { computeMemberBadges } from '../services/communityService';
+import {
+  computeMemberBadges,
+  getMonthlyLeaderboardSummary,
+} from '../services/communityService';
+import {
+  getMemberPointsSummary,
+  getNextLevelProgress,
+  getPointsSettings,
+  resolvePointsSettings,
+} from '../services/pointsService';
+import {
+  ensureExpiringVoucherNotificationsForTrainee,
+  isVoucherExpiringSoon,
+  listVouchers,
+} from '../services/rewardsService';
 import { formatTime12Ar } from '../services/scheduleService';
 import { diffDaysBetweenKeys } from '../services/subscriptionsService';
 import type { PrintableReceiptData } from '../utils/financeExport';
 import { formatEGP, getCairoTodayKey } from '../utils/validation';
 import { AnnouncementsBanner } from './AnnouncementsBanner';
 import { GymCrowdCard } from './GymCrowdCard';
+import { MemberPointsPanel, getLevelVisualStyle } from './MemberPointsPanel';
 import { getSubscriptionStatusColor } from './MemberProfileView';
 import { PersonalQrCard } from './PersonalQrCard';
 import { QrScannerCard } from './QrScannerCard';
@@ -61,6 +86,7 @@ interface TraineePortalViewProps {
 
 type PortalSubTab =
   | 'home'
+  | 'points'
   | 'subscription'
   | 'attendance'
   | 'schedule'
@@ -73,6 +99,7 @@ const PORTAL_TABS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'home', label: 'الرئيسية', icon: Home },
+  { id: 'points', label: 'نقاطي والمستوى', icon: Coins },
   { id: 'subscription', label: 'اشتراكي ومدفوعاتي', icon: CreditCard },
   { id: 'attendance', label: 'حضوري والتقويم', icon: Calendar },
   { id: 'schedule', label: 'جدول الحصص', icon: CalendarDays },
@@ -100,15 +127,44 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
   const [showPersonalQr, setShowPersonalQr] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [receiptData, setReceiptData] = useState<PrintableReceiptData | null>(null);
+  const [pointsSummary, setPointsSummary] = useState<MemberPointsSummary | null>(null);
+  const [pointsSettings, setPointsSettings] = useState<PointsSettings | null>(null);
+  const [monthlyBoard, setMonthlyBoard] = useState<LeaderboardMonthlySummary | null>(null);
+  const [activeVouchers, setActiveVouchers] = useState<VoucherRecord[]>([]);
+  const [pointsGuideDefault, setPointsGuideDefault] = useState(false);
 
   const gymName = settings?.gymName || 'لايف ستايل جيم';
 
   const fetchPortal = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const monthKeyNow = getCairoTodayKey().slice(0, 7);
     try {
-      const snapshot = await loadTraineePortalData(userProfile);
+      const [snapshot, sumRes, cfgRes, boardRes, vouchersRes] = await Promise.all([
+        loadTraineePortalData(userProfile),
+        getMemberPointsSummary(userProfile, userProfile.uid).catch(() => ({
+          summary: null,
+          fromCache: false,
+        })),
+        getPointsSettings().catch(() => null),
+        getMonthlyLeaderboardSummary(monthKeyNow).catch(() => ({
+          summary: null,
+          fromCache: false,
+        })),
+        listVouchers(userProfile, {
+          memberId: userProfile.uid,
+          status: 'active',
+          maxItems: 20,
+        }).catch(() => [] as VoucherRecord[]),
+      ]);
       setData(snapshot);
+      setPointsSummary(sumRes.summary);
+      setPointsSettings(cfgRes);
+      setMonthlyBoard(boardRes.summary);
+      setActiveVouchers(vouchersRes);
+      if (vouchersRes.length > 0) {
+        void ensureExpiringVoucherNotificationsForTrainee(userProfile, vouchersRes).catch(() => {});
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل بوابة المتدرب.');
     } finally {
@@ -164,6 +220,46 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
     });
     return map;
   }, [data?.upcomingBookings, todayKey]);
+
+  const resolvedPointsCfg = useMemo(
+    () => resolvePointsSettings(pointsSettings),
+    [pointsSettings]
+  );
+  const homeLifetimePoints = pointsSummary?.lifetimePoints ?? 0;
+  const homePointsBalance = pointsSummary?.balance ?? 0;
+  const homeMonthlyPoints =
+    pointsSummary && pointsSummary.monthKey === todayKey.slice(0, 7)
+      ? pointsSummary.monthlyPoints
+      : 0;
+  const homeLevelProgress = useMemo(
+    () => getNextLevelProgress(homeLifetimePoints, resolvedPointsCfg),
+    [homeLifetimePoints, resolvedPointsCfg]
+  );
+  const homeLevelStyle = getLevelVisualStyle(homeLevelProgress.currentLevel);
+
+  const homeMonthlyRankLabel = useMemo(() => {
+    if (!userProfile.leaderboardOptIn) {
+      return 'مخفي (خصوصية)';
+    }
+    if (!monthlyBoard) {
+      return 'بانتظار النشر';
+    }
+    const ptsIdx = monthlyBoard.mostPoints.findIndex((i) => i.memberId === userProfile.uid);
+    if (ptsIdx >= 0) return `#${ptsIdx + 1} (نقاط)`;
+    const visitsIdx = monthlyBoard.mostVisits.findIndex((i) => i.memberId === userProfile.uid);
+    if (visitsIdx >= 0) return `#${visitsIdx + 1} (حضور)`;
+    return homeMonthlyPoints > 0 ? 'خارج أول 50' : '—';
+  }, [homeMonthlyPoints, monthlyBoard, userProfile.leaderboardOptIn, userProfile.uid]);
+
+  const usableVouchers = useMemo(
+    () => activeVouchers.filter((v) => v.expiresAt >= todayKey),
+    [activeVouchers, todayKey]
+  );
+
+  const expiringSoonVouchers = useMemo(
+    () => usableVouchers.filter((v) => isVoucherExpiringSoon(v, todayKey) !== null),
+    [usableVouchers, todayKey]
+  );
 
   const badgesStats = useMemo(() => {
     if (!data) return { earnedCount: 0, totalCount: 14 };
@@ -348,8 +444,17 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
             setShowScanner(false);
             void fetchPortal();
           }}
-          onCheckedOut={() => {
-            setToast('تم تسجيل انصرافك وإغلاق زيارتك بنجاح!');
+          onCheckedOut={(pointsAwarded) => {
+            if (pointsAwarded && pointsAwarded.awardedTotal > 0) {
+              const lvlText = pointsAwarded.leveledUp
+                ? ` · ترقية إلى المستوى ${POINTS_LEVEL_LABELS_AR[pointsAwarded.newLevel]}!`
+                : '';
+              setToast(
+                `تم تسجيل انصرافك بنجاح! +${pointsAwarded.awardedTotal} نقطة مكتسبة (رصيدك: ${pointsAwarded.newBalance} نقطة${lvlText})`
+              );
+            } else {
+              setToast('تم تسجيل انصرافك وإغلاق زيارتك بنجاح!');
+            }
             setShowScanner(false);
             void fetchPortal();
           }}
@@ -451,6 +556,131 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
               </button>
             </div>
           )}
+
+          {/* Expiring Voucher Alert */}
+          {expiringSoonVouchers.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs font-bold text-amber-200 sm:text-sm">
+              <div className="flex items-center gap-2.5">
+                <Ticket className="h-5 w-5 shrink-0 text-amber-400" />
+                <span>
+                  تنبيه: لديك{' '}
+                  <strong className="text-white">{expiringSoonVouchers.length}</strong> قسيمة مكافأة
+                  توشك على الانتهاء خلال 3 أيام (أبرزها {expiringSoonVouchers[0].rewardName} · كود{' '}
+                  <span className="font-mono-num text-[#C9A84C]" dir="ltr">
+                    {expiringSoonVouchers[0].code}
+                  </span>
+                  ).
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('rewards')}
+                className="text-xs font-extrabold text-[#C9A84C] hover:underline cursor-pointer"
+              >
+                عرض قسائمي ←
+              </button>
+            </div>
+          )}
+
+          {/* Points & Loyalty Level Summary Card on Home */}
+          <section
+            className={`rounded-2xl border ${homeLevelStyle.borderClass} bg-gradient-to-br ${homeLevelStyle.glowClass} p-4 sm:p-5 space-y-3`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${homeLevelStyle.borderClass} bg-black/70`}
+                >
+                  <Crown className={`h-5 w-5 ${homeLevelStyle.accentText}`} />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm sm:text-base font-black text-white">
+                      نقاط الولاء · المستوى {homeLevelProgress.currentLabelAr}
+                    </h2>
+                    <span
+                      className={`rounded-lg border px-2 py-0.5 text-[10px] font-extrabold ${homeLevelStyle.badgeClass}`}
+                    >
+                      {homeLevelProgress.currentLabelAr}
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    الرصيد المتاح:{' '}
+                    <strong className="text-[#C9A84C] tabular-nums">{homePointsBalance} نقطة</strong>
+                    {' · '}هذا الشهر:{' '}
+                    <strong className="text-white tabular-nums">
+                      {homeMonthlyPoints}/{resolvedPointsCfg.monthlyCap}
+                    </strong>
+                    {' · '}ترتيبك هذا الشهر:{' '}
+                    <strong className="text-[#C9A84C] tabular-nums">{homeMonthlyRankLabel}</strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('rewards')}
+                  className="min-h-[36px] rounded-lg border border-[#C9A84C]/50 bg-[#C9A84C]/15 px-3 text-xs font-extrabold text-[#f3dfb0] hover:bg-[#C9A84C]/25 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Gift className="h-3.5 w-3.5 text-[#C9A84C]" />
+                  <span>
+                    المكافآت وقسائمي{usableVouchers.length > 0 ? ` (${usableVouchers.length})` : ''}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('community')}
+                  className="min-h-[36px] rounded-lg border border-white/15 bg-black/60 px-3 text-xs font-bold text-zinc-200 hover:border-[#C9A84C] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trophy className="h-3.5 w-3.5 text-[#C9A84C]" />
+                  <span>المتصدرون</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPointsGuideDefault(true);
+                    setActiveSubTab('points');
+                  }}
+                  className="min-h-[36px] rounded-lg border border-white/15 bg-black/60 px-3 text-xs font-bold text-zinc-200 hover:border-[#C9A84C] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <HelpCircle className="h-3.5 w-3.5 text-[#C9A84C]" />
+                  <span>كيف أكسب النقاط؟</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPointsGuideDefault(false);
+                    setActiveSubTab('points');
+                  }}
+                  className="min-h-[36px] rounded-lg bg-[#C9A84C] px-3 text-xs font-extrabold text-black hover:bg-[#d8b95c] cursor-pointer"
+                >
+                  سجل النقاط ←
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-300">
+                <span>
+                  {homeLevelProgress.nextLevel
+                    ? `متبقي ${homeLevelProgress.remainingPoints} نقطة للوصول إلى ${homeLevelProgress.nextLabelAr}`
+                    : 'أعلى مستوى ولاء مكتمل (البلاتيني)'}
+                </span>
+                <span className="font-bold tabular-nums text-white">
+                  {homeLevelProgress.nextThreshold !== null
+                    ? `${homeLifetimePoints} / ${homeLevelProgress.nextThreshold} (${homeLevelProgress.progressPct}%)`
+                    : `${homeLifetimePoints} نقطة`}
+                </span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-900">
+                <div
+                  className={`h-full rounded-full transition-all duration-500 ${homeLevelStyle.barClass}`}
+                  style={{ width: `${homeLevelProgress.progressPct}%` }}
+                />
+              </div>
+            </div>
+          </section>
 
           {/* KPI Strip */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -758,6 +988,17 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* ================= TAB: POINTS, LEVELS & HISTORY ================= */}
+      {activeSubTab === 'points' && (
+        <MemberPointsPanel
+          viewer={userProfile}
+          memberId={userProfile.uid}
+          memberName={member?.fullName || userProfile.fullName}
+          defaultShowGuide={pointsGuideDefault}
+          onPointsUpdated={() => void fetchPortal()}
+        />
       )}
 
       {/* ================= TAB: SUBSCRIPTION & PAYMENTS ================= */}

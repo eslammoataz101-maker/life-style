@@ -77,7 +77,17 @@ export type AuditAction =
   | 'FULL_BACKUP_EXPORTED'
   | 'JOIN_REQUEST_UPDATED'
   | 'JOIN_REQUEST_CONVERTED'
-  | 'JOIN_REQUEST_ARCHIVED';
+  | 'JOIN_REQUEST_ARCHIVED'
+  | 'POINTS_SETTINGS_UPDATED'
+  | 'POINTS_ADJUSTED'
+  | 'POINTS_SUMMARIES_REBUILT'
+  | 'REWARD_CREATED'
+  | 'REWARD_UPDATED'
+  | 'REWARD_ARCHIVED'
+  | 'REWARD_REQUESTED'
+  | 'REWARD_APPROVED'
+  | 'REWARD_REJECTED'
+  | 'VOUCHER_REDEEMED';
 
 export interface UserAccount {
   uid: string;
@@ -359,4 +369,14 @@ export const AUDIT_ACTION_LABELS_AR: Record<AuditAction, string> = {
   JOIN_REQUEST_UPDATED: 'تحديث حالة طلب انضمام للمجتمع',
   JOIN_REQUEST_CONVERTED: 'تحويل طلب انضمام إلى عضو رسمي بالنادي',
   JOIN_REQUEST_ARCHIVED: 'أرشفة طلب انضمام قديم مع سبب موثق',
+  POINTS_SETTINGS_UPDATED: 'تحديث إعدادات نظام النقاط والمستويات والجوائز',
+  POINTS_ADJUSTED: 'تعديل رصيد نقاط عضو يدوياً مع سبب موثق',
+  POINTS_SUMMARIES_REBUILT: 'إعادة بناء ملخصات النقاط والمتصدرين من السجل المصدري',
+  REWARD_CREATED: 'إضافة مكافأة جديدة في كتالوج الجوائز',
+  REWARD_UPDATED: 'تعديل مكافأة في كتالوج الجوائز',
+  REWARD_ARCHIVED: 'أرشفة مكافأة من كتالوج الجوائز',
+  REWARD_REQUESTED: 'طلب استبدال نقاط بمكافأة',
+  REWARD_APPROVED: 'اعتماد طلب استبدال مكافأة وإصدار قسيمة',
+  REWARD_REJECTED: 'رفض طلب مكافأة واسترداد النقاط المحجوزة',
+  VOUCHER_REDEEMED: 'استخدام قسيمة مكافأة صالحة لمرة واحدة في الاشتراك',
 };

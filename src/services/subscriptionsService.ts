@@ -33,6 +33,7 @@ import {
   type PaymentMethod,
   type PaymentRecord,
   type SubscriptionPlan,
+  type VoucherRecord,
 } from '../types/gym';
 import {
   formatEGP,
@@ -621,13 +622,15 @@ export interface CreateSubscriptionInput {
   paymentMethod: PaymentMethod;
   notes: string;
   previousSubscription?: MemberSubscriptionRecord | null;
+  appliedVoucher?: VoucherRecord | null;
 }
 
 /**
  * Subscribe, Renew, or Upgrade a member atomically:
  * - Creates /subscriptions/{subId}
  * - Optionally cancels previous subscription when upgrading
- * - Records initial /payments/{paymentId} if paidNowEgp > 0
+ * - Optionally consumes an active discount voucher + marks its redemption used
+ * - Records initial /payments/{paymentId} if paidNowEgp > 0 (never records fake 0 EGP payments)
  * - Updates /members/{memberId} cached subscription status, dates, sessions, debt & sports
  * - Updates /summary/operations, /summary/finance, /reportsDaily, /reportsMonthly, /financeDaily, /financeMonthly
  * - Logs immutable /auditLogs entries
@@ -643,23 +646,58 @@ export async function createOrRenewOrUpgradeSubscription(
     throw new Error('صيغة تاريخ بداية الاشتراك غير صالحة.');
   }
 
+  const todayKey = getCairoTodayKey();
+  const monthKey = todayKey.slice(0, 7);
+
+  let liveVoucher: VoucherRecord | null = null;
+  if (input.appliedVoucher) {
+    const voucherSnap = await getDoc(doc(db, 'vouchers', input.appliedVoucher.id));
+    if (!voucherSnap.exists()) {
+      throw new Error('القسيمة المختارة غير موجودة.');
+    }
+    const vData = voucherSnap.data() as VoucherRecord;
+    if (vData.memberId !== input.member.id) {
+      throw new Error('هذه القسيمة تخص عضواً آخر ولا يمكن استخدامها لهذا الاشتراك.');
+    }
+    if (vData.status !== 'active') {
+      throw new Error('هذه القسيمة تم استخدامها أو إلغاؤها مسبقاً.');
+    }
+    if (vData.expiresAt < todayKey) {
+      throw new Error(`انتهت صلاحية هذه القسيمة بتاريخ ${vData.expiresAt}.`);
+    }
+    if (vData.rewardType !== 'discount_percent' && vData.rewardType !== 'discount_amount') {
+      throw new Error('هذه القسيمة ليست قسيمة خصم اشتراك؛ تُسلّم مباشرة من قسم المكافآت.');
+    }
+    liveVoucher = vData;
+  }
+
   const basePriceEgp = roundEgp(input.plan.priceEgp);
-  const rawDiscountVal = Number.isFinite(input.discountValue) ? Math.max(0, input.discountValue) : 0;
+  const effectiveDiscountType: 'none' | 'amount' | 'percent' = liveVoucher
+    ? liveVoucher.rewardType === 'discount_percent'
+      ? 'percent'
+      : 'amount'
+    : input.discountType;
+
+  const rawDiscountVal = liveVoucher
+    ? liveVoucher.discountValue
+    : Number.isFinite(input.discountValue)
+      ? Math.max(0, input.discountValue)
+      : 0;
 
   let discountAmountEgp = 0;
   let discountValue = 0;
-  if (input.discountType === 'amount') {
-    if (rawDiscountVal > basePriceEgp) {
+  if (effectiveDiscountType === 'amount') {
+    if (!liveVoucher && rawDiscountVal > basePriceEgp) {
       throw new Error('قيمة الخصم لا يمكن أن تتجاوز سعر الباقة.');
     }
     discountValue = roundEgp(rawDiscountVal);
-    discountAmountEgp = discountValue;
-  } else if (input.discountType === 'percent') {
+    discountAmountEgp = Math.min(basePriceEgp, discountValue);
+  } else if (effectiveDiscountType === 'percent') {
     if (rawDiscountVal > 100) {
       throw new Error('نسبة الخصم يجب أن تكون بين 0% و100%.');
     }
     discountValue = roundEgp(rawDiscountVal);
-    discountAmountEgp = roundEgp((basePriceEgp * discountValue) / 100);
+    discountAmountEgp = Math.min(basePriceEgp, roundEgp((basePriceEgp * discountValue) / 100));
   }
 
   const finalPriceEgp = Math.max(0, roundEgp(basePriceEgp - discountAmountEgp));
@@ -670,8 +708,12 @@ export async function createOrRenewOrUpgradeSubscription(
   }
 
   const remainingAmountEgp = Math.max(0, roundEgp(finalPriceEgp - paidAmountEgp));
-  const notes = input.notes.trim();
-  if (notes.length > SUBSCRIPTION_VALIDATION_LIMITS.maxNotes) {
+  const rawNotes = input.notes.trim();
+  const voucherRefTag = liveVoucher
+    ? ` [قسيمة: ${liveVoucher.code} · طلب #${liveVoucher.redemptionId}]`
+    : '';
+  const combinedNotes = `${rawNotes}${voucherRefTag}`.trim().slice(0, SUBSCRIPTION_VALIDATION_LIMITS.maxNotes);
+  if (rawNotes.length > SUBSCRIPTION_VALIDATION_LIMITS.maxNotes) {
     throw new Error('الملاحظات يجب ألا تتجاوز 500 حرف.');
   }
 
@@ -683,8 +725,6 @@ export async function createOrRenewOrUpgradeSubscription(
         : 365;
   const endDate = addDaysToDateKey(startDate, durationForEnd);
   const totalSessions = input.plan.type === 'sessions' ? input.plan.sessionCount : 0;
-  const todayKey = getCairoTodayKey();
-  const monthKey = todayKey.slice(0, 7);
 
   const computedStatus = computeSubscriptionStatus(
     {
@@ -730,7 +770,7 @@ export async function createOrRenewOrUpgradeSubscription(
     totalSessions,
     usedSessions: 0,
     basePriceEgp,
-    discountType: input.discountType,
+    discountType: effectiveDiscountType,
     discountValue,
     discountAmountEgp,
     finalPriceEgp,
@@ -741,8 +781,15 @@ export async function createOrRenewOrUpgradeSubscription(
     frozenAt: '',
     status: computedStatus,
     cancelReason: '',
-    notes,
+    notes: combinedNotes,
     upgradedFromId: upgradingSub ? upgradingSub.id : '',
+    ...(liveVoucher
+      ? {
+          voucherId: liveVoucher.id,
+          voucherCode: liveVoucher.code,
+          redemptionId: liveVoucher.redemptionId,
+        }
+      : {}),
     createdAt: now,
     updatedAt: now,
     createdBy: actor.uid,
@@ -759,18 +806,20 @@ export async function createOrRenewOrUpgradeSubscription(
   }
 
   let receiptNumber: string | null = null;
+  let paymentDocId = '';
   if (paidAmountEgp > 0) {
     const allocated = await allocateReceiptNumber();
     receiptNumber = allocated.receiptNumber;
     const payRef = doc(collection(db, 'payments'));
+    paymentDocId = payRef.id;
     const modeLabel =
       input.mode === 'renewal'
         ? 'تجديد اشتراك'
         : input.mode === 'upgrade'
           ? 'ترقية اشتراك'
           : 'اشتراك جديد';
-    const paymentNote = notes
-      ? `${modeLabel}: ${input.plan.name} — ${notes}`.slice(0, SUBSCRIPTION_VALIDATION_LIMITS.maxPaymentNotes)
+    const paymentNote = combinedNotes
+      ? `${modeLabel}: ${input.plan.name} — ${combinedNotes}`.slice(0, SUBSCRIPTION_VALIDATION_LIMITS.maxPaymentNotes)
       : `${modeLabel}: ${input.plan.name}`;
 
     batch.set(payRef, {
@@ -909,9 +958,36 @@ export async function createOrRenewOrUpgradeSubscription(
     action: auditAction,
     targetUid: subRef.id,
     targetLabel: `${input.member.fullName} — ${input.plan.name}`,
-    details: `اشتراك من ${startDate} إلى ${endDate} | الصافي ${formatEGP(finalPriceEgp)} | المدفوع ${formatEGP(paidAmountEgp)} | المتبقي ${formatEGP(remainingAmountEgp)}.`,
+    details: `اشتراك من ${startDate} إلى ${endDate} | الصافي ${formatEGP(finalPriceEgp)} | المدفوع ${formatEGP(paidAmountEgp)} | المتبقي ${formatEGP(remainingAmountEgp)}${liveVoucher ? ` | قسيمة ${liveVoucher.code}` : ''}.`,
     createdAt: now,
   });
+
+  if (liveVoucher) {
+    batch.update(doc(db, 'vouchers', liveVoucher.id), {
+      status: 'used',
+      usedAt: now,
+      usedSubscriptionId: subRef.id,
+      usedPaymentId: paymentDocId,
+      usedBy: actor.uid,
+      updatedAt: now,
+    });
+    if (liveVoucher.redemptionId) {
+      batch.update(doc(db, 'rewardRedemptions', liveVoucher.redemptionId), {
+        status: 'used',
+        updatedAt: now,
+      });
+    }
+    batch.set(doc(collection(db, 'auditLogs')), {
+      actorUid: actor.uid,
+      actorName: actor.fullName,
+      actorRole,
+      action: 'VOUCHER_REDEEMED',
+      targetUid: liveVoucher.id,
+      targetLabel: `${input.member.fullName} (${liveVoucher.code})`,
+      details: `تطبيق قسيمة خصم "${liveVoucher.rewardName}" (${liveVoucher.code}) بقيمة ${formatEGP(discountAmountEgp)} على باقة "${input.plan.name}" (مرجع الطلب: ${liveVoucher.redemptionId}).`,
+      createdAt: now,
+    });
+  }
 
   if (input.member.userUid) {
     if (remainingAmountEgp > 0) {

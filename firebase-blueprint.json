@@ -157,7 +157,11 @@
             "BOOKING_ATTENDANCE_MARKED", "PLAN_TEMPLATE_SAVED", "NOTIFICATION_SENT",
             "ANNOUNCEMENT_CREATED", "ANNOUNCEMENT_ARCHIVED",
             "ATTENDANCE_SUMMARIES_REBUILT", "FULL_BACKUP_EXPORTED",
-            "JOIN_REQUEST_UPDATED", "JOIN_REQUEST_CONVERTED", "JOIN_REQUEST_ARCHIVED"
+            "JOIN_REQUEST_UPDATED", "JOIN_REQUEST_CONVERTED", "JOIN_REQUEST_ARCHIVED",
+            "POINTS_SETTINGS_UPDATED", "POINTS_ADJUSTED", "POINTS_SUMMARIES_REBUILT",
+            "REWARD_CREATED", "REWARD_UPDATED", "REWARD_ARCHIVED",
+            "REWARD_REQUESTED", "REWARD_APPROVED", "REWARD_REJECTED",
+            "VOUCHER_REDEEMED"
           ]
         },
         "targetUid": { "type": "string", "minLength": 0, "maxLength": 128 },
@@ -377,6 +381,9 @@
         "cancelReason": { "type": "string", "minLength": 0, "maxLength": 300 },
         "notes": { "type": "string", "minLength": 0, "maxLength": 500 },
         "upgradedFromId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "voucherId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "voucherCode": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "redemptionId": { "type": "string", "minLength": 0, "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
@@ -953,6 +960,11 @@
         "currentStreakDays": { "type": "number" },
         "totalCheckIns": { "type": "number" },
         "badgesCount": { "type": "number" },
+        "monthlyPoints": { "type": "integer" },
+        "monthlyGoalVisits": { "type": "integer" },
+        "monthlyConsistencyPct": { "type": "integer" },
+        "lifetimePoints": { "type": "integer" },
+        "level": { "type": "string", "enum": ["bronze", "silver", "gold", "platinum"] },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
@@ -1238,7 +1250,13 @@
         "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "senderRole": { "type": "string", "enum": ["admin", "staff", "coach", "trainee"] },
-        "type": { "type": "string", "enum": ["coach_message", "subscription_expiring", "debt_due", "class_change", "announcement", "general"] },
+        "type": {
+          "type": "string",
+          "enum": [
+            "coach_message", "subscription_expiring", "debt_due", "class_change",
+            "announcement", "points_earned", "level_up", "reward_status", "voucher_expiring", "general"
+          ]
+        },
         "title": { "type": "string", "minLength": 2, "maxLength": 120 },
         "body": { "type": "string", "minLength": 2, "maxLength": 1000 },
         "linkTab": { "type": "string", "minLength": 0, "maxLength": 40 },
@@ -1325,12 +1343,230 @@
         "convertedMemberId", "convertedAt", "flaggedForDeletion", "flaggedReason",
         "archivedAt", "archivedBy", "createdAt", "updatedAt", "updatedBy"
       ]
+    },
+    "PointsSettings": {
+      "title": "PointsSettings",
+      "description": "Admin-managed attendance points rules, milestones, monthly cap, loyalty level thresholds, staff approval caps, monthly budget, and leaderboard prizes.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "minStayMinutes": { "type": "integer" },
+        "pointsPerVisit": { "type": "integer" },
+        "weeklyConsistency3Bonus": { "type": "integer" },
+        "weeklyConsistency5Bonus": { "type": "integer" },
+        "streak7Bonus": { "type": "integer" },
+        "streak30Bonus": { "type": "integer" },
+        "streak60Bonus": { "type": "integer" },
+        "streak100Bonus": { "type": "integer" },
+        "firstVisitBonus": { "type": "integer" },
+        "offPeakBonusEnabled": { "type": "boolean" },
+        "offPeakBonusPoints": { "type": "integer" },
+        "offPeakStartHour": { "type": "integer" },
+        "offPeakEndHour": { "type": "integer" },
+        "monthlyCap": { "type": "integer" },
+        "silverThreshold": { "type": "integer" },
+        "goldThreshold": { "type": "integer" },
+        "platinumThreshold": { "type": "integer" },
+        "staffMaxRewardApprovePoints": { "type": "integer" },
+        "monthlyRewardBudgetEgp": { "type": "integer" },
+        "top1Prize": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "top2Prize": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "top3Prize": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": [
+        "enabled", "minStayMinutes", "pointsPerVisit",
+        "weeklyConsistency3Bonus", "weeklyConsistency5Bonus",
+        "streak7Bonus", "streak30Bonus", "streak60Bonus", "streak100Bonus",
+        "firstVisitBonus", "offPeakBonusEnabled", "offPeakBonusPoints",
+        "offPeakStartHour", "offPeakEndHour", "monthlyCap",
+        "silverThreshold", "goldThreshold", "platinumThreshold",
+        "staffMaxRewardApprovePoints", "monthlyRewardBudgetEgp",
+        "top1Prize", "top2Prize", "top3Prize", "updatedAt", "updatedBy"
+      ]
+    },
+    "PointsLedgerEntry": {
+      "title": "PointsLedgerEntry",
+      "description": "Immutable append-only attendance points ledger (deterministic IDs prevent double awards; never edited or deleted).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "type": { "type": "string", "enum": ["visit", "weekly_bonus", "streak_milestone", "first_visit", "off_peak", "admin_adjust", "redeem_reserve", "redeem_refund"] },
+        "points": { "type": "integer" },
+        "reason": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "attendanceId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "rewardId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "redemptionId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "awardedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "awardedByRole": { "type": "string", "enum": ["admin", "staff", "coach", "trainee"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "memberId", "memberName", "type", "points", "reason",
+        "attendanceId", "rewardId", "redemptionId", "monthKey", "dateKey",
+        "awardedBy", "awardedByRole", "createdAt"
+      ]
+    },
+    "MemberPointsSummary": {
+      "title": "MemberPointsSummary",
+      "description": "Pre-aggregated member loyalty points balance, monthly cap progress, lifetime points, and tier level updated atomically with pointsLedger.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "optedIn": { "type": "boolean" },
+        "balance": { "type": "integer" },
+        "monthlyPoints": { "type": "integer" },
+        "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "lifetimePoints": { "type": "integer" },
+        "monthlyVisits": { "type": "integer" },
+        "totalVisits": { "type": "integer" },
+        "lastScoredDate": { "type": "string", "minLength": 0, "maxLength": 10 },
+        "lastAttendanceId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "lastLedgerId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "level": { "type": "string", "enum": ["bronze", "silver", "gold", "platinum"] },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": [
+        "memberId", "memberName", "optedIn", "balance", "monthlyPoints",
+        "monthKey", "lifetimePoints", "monthlyVisits", "totalVisits",
+        "lastScoredDate", "lastAttendanceId", "lastLedgerId", "level", "updatedAt", "updatedBy"
+      ]
+    },
+    "LeaderboardMonthlySummary": {
+      "title": "LeaderboardMonthlySummary",
+      "description": "Pre-aggregated monthly opt-in leaderboard summary document (most visits, most points, best consistency) with monthly top-3 prizes.",
+      "type": "object",
+      "properties": {
+        "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "prizeTop1": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "prizeTop2": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "prizeTop3": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "mostVisits": { "type": "array" },
+        "mostPoints": { "type": "array" },
+        "bestConsistency": { "type": "array" },
+        "totalOptedInCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": [
+        "monthKey", "prizeTop1", "prizeTop2", "prizeTop3",
+        "mostVisits", "mostPoints", "bestConsistency",
+        "totalOptedInCount", "updatedAt", "updatedBy"
+      ]
+    },
+    "HallOfFameSummary": {
+      "title": "HallOfFameSummary",
+      "description": "All-time opt-in Hall of Fame pre-aggregated summary document.",
+      "type": "object",
+      "properties": {
+        "leaders": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 }
+      },
+      "required": ["leaders", "updatedAt", "updatedBy"]
+    },
+    "RewardItem": {
+      "title": "RewardItem",
+      "description": "Rewards catalog item managed by Admin (archive-only, never hard-deleted).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "pointsCost": { "type": "integer" },
+        "type": { "type": "string", "enum": ["free_session", "discount_percent", "discount_amount", "product", "custom"] },
+        "discountValue": { "type": "integer" },
+        "estimatedCostEgp": { "type": "integer" },
+        "monthlyLimit": { "type": "integer" },
+        "stockRemaining": { "type": "integer" },
+        "expiryDays": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 }
+      },
+      "required": [
+        "id", "name", "description", "pointsCost", "type", "discountValue",
+        "estimatedCostEgp", "monthlyLimit", "stockRemaining", "expiryDays",
+        "active", "createdAt", "updatedAt", "createdBy", "createdByName"
+      ]
+    },
+    "RewardRedemption": {
+      "title": "RewardRedemption",
+      "description": "Reward redemption request created by trainee (reserves points in ledger) and approved/rejected by Staff/Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "rewardId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rewardName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "rewardType": { "type": "string", "enum": ["free_session", "discount_percent", "discount_amount", "product", "custom"] },
+        "pointsCost": { "type": "integer" },
+        "discountValue": { "type": "integer" },
+        "estimatedCostEgp": { "type": "integer" },
+        "monthKey": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-[0-9]{2}$" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "used", "expired"] },
+        "statusReason": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "voucherId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "voucherCode": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "handledBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "handledByName": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "handledAt": { "type": ["string", "null"], "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "memberId", "memberName", "rewardId", "rewardName", "rewardType",
+        "pointsCost", "discountValue", "estimatedCostEgp", "monthKey",
+        "status", "statusReason", "voucherId", "voucherCode",
+        "handledBy", "handledByName", "handledAt", "createdAt", "updatedAt"
+      ]
+    },
+    "VoucherRecord": {
+      "title": "VoucherRecord",
+      "description": "Single-use expiring reward voucher issued on redemption approval and applied cleanly to Phase 3 subscription discounts.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^[A-Z0-9\\-]+$" },
+        "redemptionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "rewardId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "rewardName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "rewardType": { "type": "string", "enum": ["free_session", "discount_percent", "discount_amount", "product", "custom"] },
+        "discountValue": { "type": "integer" },
+        "estimatedCostEgp": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "used", "expired", "voided"] },
+        "expiresAt": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "usedAt": { "type": ["string", "null"], "format": "date-time" },
+        "usedSubscriptionId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "usedPaymentId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "usedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "code", "redemptionId", "memberId", "memberName", "rewardId", "rewardName",
+        "rewardType", "discountValue", "estimatedCostEgp", "status", "expiresAt",
+        "usedAt", "usedSubscriptionId", "usedPaymentId", "usedBy", "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/system/setup": { "schema": { "$ref": "#/entities/SystemSetup" }, "description": "One-time bootstrap lock." },
     "/system/settings": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Gym configuration." },
     "/system/publicProfile": { "schema": { "$ref": "#/entities/PublicGymProfile" }, "description": "Public contact details and Join form toggle/welcome message." },
+    "/system/pointsSettings": { "schema": { "$ref": "#/entities/PointsSettings" }, "description": "Admin-managed attendance points, loyalty levels, reward budget, and prize configuration." },
     "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminMarker" }, "description": "Authoritative active admin registry." },
     "/users/{uid}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "RBAC user accounts." },
     "/loginIndex/{lookupId}": { "schema": { "$ref": "#/entities/LoginIndexEntry" }, "description": "SHA-256 lookup to opaque internal auth email." },
@@ -1338,6 +1574,7 @@
     "/summary/accounts": { "schema": { "$ref": "#/entities/AccountsSummary" }, "description": "Pre-aggregated user counters." },
     "/summary/operations": { "schema": { "$ref": "#/entities/OperationsSummary" }, "description": "Operational counters readable by Admin and Staff." },
     "/summary/finance": { "schema": { "$ref": "#/entities/FinanceSummary" }, "description": "Admin-only financial totals." },
+    "/summary/hallOfFame": { "schema": { "$ref": "#/entities/HallOfFameSummary" }, "description": "All-time opt-in Hall of Fame leaderboard summary." },
     "/sports/{sportId}": { "schema": { "$ref": "#/entities/SportActivity" }, "description": "Gym sports and activities." },
     "/plans/{planId}": { "schema": { "$ref": "#/entities/SubscriptionPlan" }, "description": "Subscription plans in EGP." },
     "/members/{memberId}": { "schema": { "$ref": "#/entities/MemberProfile" }, "description": "Member profiles with RBAC isolation." },
@@ -1367,6 +1604,7 @@
     "/workoutCompletions/{completionId}": { "schema": { "$ref": "#/entities/WorkoutCompletionRecord" }, "description": "Trainee daily checkable exercise completion logs." },
     "/exercises/{exerciseId}": { "schema": { "$ref": "#/entities/ExerciseItem" }, "description": "Exercise library with safe HTTPS video links and instructions." },
     "/leaderboardEntries/{memberId}": { "schema": { "$ref": "#/entities/LeaderboardEntry" }, "description": "Opt-in privacy-safe monthly leaderboard & streaks." },
+    "/leaderboardMonthly/{monthKey}": { "schema": { "$ref": "#/entities/LeaderboardMonthlySummary" }, "description": "Pre-aggregated monthly opt-in leaderboard rankings & top-3 prizes." },
     "/summary/gymCrowd": { "schema": { "$ref": "#/entities/GymCrowdSummary" }, "description": "Live gym crowd occupancy summary readable by all active users." },
     "/system/financeSettings": { "schema": { "$ref": "#/entities/FinanceSettings" }, "description": "Admin-managed finance configuration and staff expense limits." },
     "/incomeCategories/{categoryId}": { "schema": { "$ref": "#/entities/ManagedIncomeCategory" }, "description": "Managed non-subscription income categories." },
@@ -1380,6 +1618,11 @@
     "/planTemplates/{templateId}": { "schema": { "$ref": "#/entities/PlanTemplate" }, "description": "Reusable coach workout plan templates." },
     "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationRecord" }, "description": "In-app notifications readable strictly by recipientUid." },
     "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/AnnouncementRecord" }, "description": "Targeted gym announcements with expiry and archive-only lifecycle." },
-    "/joinRequests/{requestId}": { "schema": { "$ref": "#/entities/JoinRequest" }, "description": "Public Join the Community lead requests (create-only public with strict validation; Admin/Staff manage; archive-only)." }
+    "/joinRequests/{requestId}": { "schema": { "$ref": "#/entities/JoinRequest" }, "description": "Public Join the Community lead requests (create-only public with strict validation; Admin/Staff manage; archive-only)." },
+    "/pointsLedger/{entryId}": { "schema": { "$ref": "#/entities/PointsLedgerEntry" }, "description": "Immutable append-only attendance & reward points ledger." },
+    "/memberPointsSummary/{memberId}": { "schema": { "$ref": "#/entities/MemberPointsSummary" }, "description": "Member loyalty points balance, monthly points, lifetime points, and level summary." },
+    "/rewards/{rewardId}": { "schema": { "$ref": "#/entities/RewardItem" }, "description": "Admin-managed rewards catalog (archive-only, never hard-deleted)." },
+    "/rewardRedemptions/{redemptionId}": { "schema": { "$ref": "#/entities/RewardRedemption" }, "description": "Trainee reward redemption requests with points reservation and Staff/Admin approval." },
+    "/vouchers/{voucherId}": { "schema": { "$ref": "#/entities/VoucherRecord" }, "description": "Single-use expiring reward discount vouchers applied at subscription time." }
   }
 }

@@ -7,6 +7,7 @@ import {
   CalendarDays,
   CreditCard,
   Dumbbell,
+  Gift,
   KeyRound,
   QrCode,
   ShieldCheck,
@@ -42,6 +43,7 @@ export type Phase1Tab =
   | 'reports'
   | 'exercises'
   | 'community'
+  | 'rewards'
   | 'sports'
   | 'plans'
   | 'notifications'
@@ -256,6 +258,16 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
             <Trophy className="w-4 h-4" />
             <span>المتصدرون والشارات</span>
           </button>
+          {isAdminOrStaff && (
+            <button
+              type="button"
+              onClick={() => onNavigate('rewards')}
+              className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Gift className="w-4 h-4" />
+              <span>المكافآت والقسائم</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onNavigate('notifications')}
