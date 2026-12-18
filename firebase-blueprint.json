@@ -37,12 +37,35 @@
         "whatsappTemplateExpiring": { "type": "string", "minLength": 0, "maxLength": 500 },
         "whatsappTemplateDebt": { "type": "string", "minLength": 0, "maxLength": 500 },
         "whatsappTemplateAbsent": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "joinFormEnabled": { "type": "boolean" },
+        "joinFormWelcomeText": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "joinFormRetentionDays": { "type": "integer" },
+        "whatsappTemplateJoinReply": { "type": "string", "minLength": 0, "maxLength": 500 },
         "updatedAt": { "type": "string", "format": "date-time" },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
       },
       "required": [
         "gymName", "gymNameEn", "phone", "address", "timezone",
         "currency", "workingHours", "updatedAt", "updatedBy"
+      ]
+    },
+    "PublicGymProfile": {
+      "title": "PublicGymProfile",
+      "description": "Publicly readable gym contact info and Join Community lead form settings (no PII or internal thresholds).",
+      "type": "object",
+      "properties": {
+        "gymName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "gymNameEn": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 15 },
+        "address": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "workingHours": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "joinFormEnabled": { "type": "boolean" },
+        "joinFormWelcomeText": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "gymName", "gymNameEn", "phone", "address", "workingHours",
+        "joinFormEnabled", "joinFormWelcomeText", "updatedAt"
       ]
     },
     "AdminMarker": {
@@ -133,7 +156,8 @@
             "CLASS_DELIVERED_LOGGED", "CLASS_DELIVERED_VOIDED", "FINANCE_SUMMARIES_REBUILT",
             "BOOKING_ATTENDANCE_MARKED", "PLAN_TEMPLATE_SAVED", "NOTIFICATION_SENT",
             "ANNOUNCEMENT_CREATED", "ANNOUNCEMENT_ARCHIVED",
-            "ATTENDANCE_SUMMARIES_REBUILT", "FULL_BACKUP_EXPORTED"
+            "ATTENDANCE_SUMMARIES_REBUILT", "FULL_BACKUP_EXPORTED",
+            "JOIN_REQUEST_UPDATED", "JOIN_REQUEST_CONVERTED", "JOIN_REQUEST_ARCHIVED"
           ]
         },
         "targetUid": { "type": "string", "minLength": 0, "maxLength": 128 },
@@ -1254,11 +1278,59 @@
         "targetSportId", "targetSportName", "expiresAt", "priority",
         "active", "createdBy", "createdByName", "createdAt", "updatedAt"
       ]
+    },
+    "JoinRequest": {
+      "title": "JoinRequest",
+      "description": "Public Join the Community lead request with deterministic hashed phone ID, strict field whitelist, unauthenticated create-only, and Admin/Staff follow-up & conversion.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 37, "maxLength": 69, "pattern": "^lead_[a-f0-9]{32,64}$" },
+        "phoneHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "fullNameLower": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 11, "maxLength": 11, "pattern": "^01[0125][0-9]{8}$" },
+        "ageGroup": { "type": "string", "enum": ["", "under_18", "18_24", "25_34", "35_44", "45_plus"] },
+        "birthYear": { "type": "integer" },
+        "gender": { "type": "string", "enum": ["", "male", "female"] },
+        "goal": { "type": "string", "enum": ["weight_loss", "muscle_gain", "fitness", "rehab", "other"] },
+        "preferredSportIds": { "type": "array" },
+        "preferredSportNames": { "type": "array" },
+        "preferredTime": { "type": "string", "enum": ["morning", "afternoon", "evening"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "consentGiven": { "type": "boolean" },
+        "consentTimestamp": { "type": "string", "format": "date-time" },
+        "source": { "type": "string", "enum": ["public_join_form"] },
+        "submittedDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "status": { "type": "string", "enum": ["new", "contacted", "converted", "rejected", "archived"] },
+        "assignedStaffUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "assignedStaffName": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "staffNotes": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "statusReason": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "convertedMemberId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "convertedAt": { "type": ["string", "null"], "format": "date-time" },
+        "flaggedForDeletion": { "type": "boolean" },
+        "flaggedReason": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "archivedAt": { "type": ["string", "null"], "format": "date-time" },
+        "archivedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 0, "maxLength": 128 }
+      },
+      "required": [
+        "id", "phoneHash", "fullName", "fullNameLower", "phone",
+        "ageGroup", "birthYear", "gender", "goal",
+        "preferredSportIds", "preferredSportNames", "preferredTime", "notes",
+        "consentGiven", "consentTimestamp", "source", "submittedDate", "status",
+        "assignedStaffUid", "assignedStaffName", "staffNotes", "statusReason",
+        "convertedMemberId", "convertedAt", "flaggedForDeletion", "flaggedReason",
+        "archivedAt", "archivedBy", "createdAt", "updatedAt", "updatedBy"
+      ]
     }
   },
   "firestore": {
     "/system/setup": { "schema": { "$ref": "#/entities/SystemSetup" }, "description": "One-time bootstrap lock." },
     "/system/settings": { "schema": { "$ref": "#/entities/SystemSettings" }, "description": "Gym configuration." },
+    "/system/publicProfile": { "schema": { "$ref": "#/entities/PublicGymProfile" }, "description": "Public contact details and Join form toggle/welcome message." },
     "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminMarker" }, "description": "Authoritative active admin registry." },
     "/users/{uid}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "RBAC user accounts." },
     "/loginIndex/{lookupId}": { "schema": { "$ref": "#/entities/LoginIndexEntry" }, "description": "SHA-256 lookup to opaque internal auth email." },
@@ -1307,6 +1379,7 @@
     "/deliveredClasses/{entryId}": { "schema": { "$ref": "#/entities/DeliveredClassRecord" }, "description": "Delivered coaching classes/sessions per month (manual or Phase 4 attendance)." },
     "/planTemplates/{templateId}": { "schema": { "$ref": "#/entities/PlanTemplate" }, "description": "Reusable coach workout plan templates." },
     "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/NotificationRecord" }, "description": "In-app notifications readable strictly by recipientUid." },
-    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/AnnouncementRecord" }, "description": "Targeted gym announcements with expiry and archive-only lifecycle." }
+    "/announcements/{announcementId}": { "schema": { "$ref": "#/entities/AnnouncementRecord" }, "description": "Targeted gym announcements with expiry and archive-only lifecycle." },
+    "/joinRequests/{requestId}": { "schema": { "$ref": "#/entities/JoinRequest" }, "description": "Public Join the Community lead requests (create-only public with strict validation; Admin/Staff manage; archive-only)." }
   }
 }

@@ -39,9 +39,22 @@ import {
 } from '../utils/validation';
 import { SportIcon } from './SportIcon';
 
+export interface MemberModalPrefill {
+  fullName?: string;
+  phone?: string;
+  birthDate?: string;
+  gender?: MemberGender;
+  goal?: string;
+  sportIds?: string[];
+  coachNotes?: string;
+  suggestedUsername?: string;
+  bannerSubtitle?: string;
+}
+
 interface MemberModalProps {
   actorProfile: UserAccount;
   editingMember: MemberProfile | null;
+  prefillData?: MemberModalPrefill | null;
   onClose: () => void;
   onSaved: (queuedOffline: boolean, memberId?: string) => void;
 }
@@ -64,6 +77,7 @@ function generateTemporaryPassword(): string {
 export const MemberModal: React.FC<MemberModalProps> = ({
   actorProfile,
   editingMember,
+  prefillData = null,
   onClose,
   onSaved,
 }) => {
@@ -78,21 +92,29 @@ export const MemberModal: React.FC<MemberModalProps> = ({
   const [selectedTraineeUid, setSelectedTraineeUid] = useState('');
 
   // Account creation credentials
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(
+    !isEdit ? (prefillData?.suggestedUsername ?? '') : ''
+  );
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [recoveryEmail, setRecoveryEmail] = useState('');
   const [mustChangePassword, setMustChangePassword] = useState(false);
 
   // Member fields
-  const [fullName, setFullName] = useState(editingMember?.fullName ?? '');
-  const [phone, setPhone] = useState(editingMember?.phone ?? '');
+  const [fullName, setFullName] = useState(
+    editingMember?.fullName ?? prefillData?.fullName ?? ''
+  );
+  const [phone, setPhone] = useState(editingMember?.phone ?? prefillData?.phone ?? '');
   const [photoUrl, setPhotoUrl] = useState(editingMember?.photoUrl ?? '');
   const [photoBusy, setPhotoBusy] = useState(false);
-  const [birthDate, setBirthDate] = useState(editingMember?.birthDate ?? '');
-  const [gender, setGender] = useState<MemberGender>(editingMember?.gender ?? 'male');
+  const [birthDate, setBirthDate] = useState(
+    editingMember?.birthDate ?? prefillData?.birthDate ?? ''
+  );
+  const [gender, setGender] = useState<MemberGender>(
+    editingMember?.gender ?? prefillData?.gender ?? 'male'
+  );
   const [startDate, setStartDate] = useState(editingMember?.startDate ?? getCairoTodayKey());
-  const [goal, setGoal] = useState(editingMember?.goal ?? '');
+  const [goal, setGoal] = useState(editingMember?.goal ?? prefillData?.goal ?? '');
   const [emergencyContactName, setEmergencyContactName] = useState(
     editingMember?.emergencyContactName ?? ''
   );
@@ -100,10 +122,12 @@ export const MemberModal: React.FC<MemberModalProps> = ({
     editingMember?.emergencyContactPhone ?? ''
   );
   const [healthNotes, setHealthNotes] = useState(editingMember?.healthNotes ?? '');
-  const [coachNotes, setCoachNotes] = useState(editingMember?.coachNotes ?? '');
+  const [coachNotes, setCoachNotes] = useState(
+    editingMember?.coachNotes ?? prefillData?.coachNotes ?? ''
+  );
   const [assignedCoachId, setAssignedCoachId] = useState(editingMember?.assignedCoachId ?? '');
   const [selectedSportIds, setSelectedSportIds] = useState<string[]>(
-    editingMember?.sportIds ?? []
+    editingMember?.sportIds ?? prefillData?.sportIds ?? []
   );
   const [active, setActive] = useState(editingMember?.active ?? true);
 
@@ -349,6 +373,16 @@ export const MemberModal: React.FC<MemberModalProps> = ({
           </div>
 
           <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-6">
+            {!isEdit && prefillData && (
+              <div className="rounded-lg border border-[#C9A84C]/45 bg-[#C9A84C]/10 p-3.5 text-xs sm:text-sm text-amber-100 leading-relaxed">
+                <p className="font-bold text-[#C9A84C]">تحويل طلب انضمام إلى عضو رسمي</p>
+                <p className="text-xs text-zinc-300 mt-0.5">
+                  {prefillData.bannerSubtitle ||
+                    'تمت تعبئة بيانات المتقدم تلقائياً من طلب الانضمام. عيّن كلمة المرور أو اربط حساباً قائماً لإتمام التحويل.'}
+                </p>
+              </div>
+            )}
+
             {error && (
               <div
                 role="alert"

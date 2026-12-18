@@ -74,7 +74,10 @@ export type AuditAction =
   | 'CLASS_DELIVERED_VOIDED'
   | 'FINANCE_SUMMARIES_REBUILT'
   | 'ATTENDANCE_SUMMARIES_REBUILT'
-  | 'FULL_BACKUP_EXPORTED';
+  | 'FULL_BACKUP_EXPORTED'
+  | 'JOIN_REQUEST_UPDATED'
+  | 'JOIN_REQUEST_CONVERTED'
+  | 'JOIN_REQUEST_ARCHIVED';
 
 export interface UserAccount {
   uid: string;
@@ -121,8 +124,24 @@ export interface SystemSettings {
   whatsappTemplateExpiring?: string;
   whatsappTemplateDebt?: string;
   whatsappTemplateAbsent?: string;
+  // Public "Join the Community" Lead Form Settings
+  joinFormEnabled?: boolean;
+  joinFormWelcomeText?: string;
+  joinFormRetentionDays?: number; // 7..365
+  whatsappTemplateJoinReply?: string;
   updatedAt: Timestamp | null;
   updatedBy: string;
+}
+
+export interface PublicGymProfile {
+  gymName: string;
+  gymNameEn: string;
+  phone: string;
+  address: string;
+  workingHours: string;
+  joinFormEnabled: boolean;
+  joinFormWelcomeText: string;
+  updatedAt: Timestamp | null;
 }
 
 export const SYSTEM_SETTINGS_DEFAULTS = {
@@ -143,6 +162,12 @@ export const SYSTEM_SETTINGS_DEFAULTS = {
     'أهلاً يا كابتن {name}، نذكّرك بوجود رصيد متبقٍ على اشتراكك في {gym_name} بقيمة {amount} ج.م. يسعدنا سدادها في أقرب زيارة.',
   whatsappTemplateAbsent:
     'أهلاً يا كابتن {name}، وحشتنا في {gym_name}! بقالك فترة مش بنشوفك في الصالة. مستنيينك ترجع تكمل هدفك الرياضي 💪',
+  joinFormEnabled: true,
+  joinFormWelcomeText:
+    'انضم إلى عائلة LIFE STYLE GYM وسجّل بياناتك الآن ليتواصل معك فريق الاستقبال وتحديد أنسب برنامج رياضي وباقة اشتراك لك.',
+  joinFormRetentionDays: 30,
+  whatsappTemplateJoinReply:
+    'أهلاً بك يا {name} في {gym_name} 💪 استلمنا طلب انضمامك ({goal}) ويسعدنا تحديد موعدك لزيارة النادي والتعرف على الباقات المناسبة لك.',
 } as const;
 
 export function resolveSystemSettings(settings: SystemSettings | null | undefined) {
@@ -203,6 +228,22 @@ export function resolveSystemSettings(settings: SystemSettings | null | undefine
       settings?.whatsappTemplateAbsent !== undefined && settings.whatsappTemplateAbsent !== ''
         ? settings.whatsappTemplateAbsent
         : SYSTEM_SETTINGS_DEFAULTS.whatsappTemplateAbsent,
+    joinFormEnabled:
+      typeof settings?.joinFormEnabled === 'boolean'
+        ? settings.joinFormEnabled
+        : SYSTEM_SETTINGS_DEFAULTS.joinFormEnabled,
+    joinFormWelcomeText:
+      settings?.joinFormWelcomeText !== undefined && settings.joinFormWelcomeText !== ''
+        ? settings.joinFormWelcomeText
+        : SYSTEM_SETTINGS_DEFAULTS.joinFormWelcomeText,
+    joinFormRetentionDays:
+      typeof settings?.joinFormRetentionDays === 'number'
+        ? settings.joinFormRetentionDays
+        : SYSTEM_SETTINGS_DEFAULTS.joinFormRetentionDays,
+    whatsappTemplateJoinReply:
+      settings?.whatsappTemplateJoinReply !== undefined && settings.whatsappTemplateJoinReply !== ''
+        ? settings.whatsappTemplateJoinReply
+        : SYSTEM_SETTINGS_DEFAULTS.whatsappTemplateJoinReply,
   };
 }
 
@@ -315,4 +356,7 @@ export const AUDIT_ACTION_LABELS_AR: Record<AuditAction, string> = {
   FINANCE_SUMMARIES_REBUILT: 'إعادة بناء الملخصات المالية من السجلات المصدرية',
   ATTENDANCE_SUMMARIES_REBUILT: 'إعادة بناء ملخصات الحضور والتشغيل من السجلات المصدرية',
   FULL_BACKUP_EXPORTED: 'تصدير نسخة احتياطية شاملة لبيانات النادي',
+  JOIN_REQUEST_UPDATED: 'تحديث حالة طلب انضمام للمجتمع',
+  JOIN_REQUEST_CONVERTED: 'تحويل طلب انضمام إلى عضو رسمي بالنادي',
+  JOIN_REQUEST_ARCHIVED: 'أرشفة طلب انضمام قديم مع سبب موثق',
 };

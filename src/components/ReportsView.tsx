@@ -32,6 +32,7 @@ import { resolveSystemSettings, type UserAccount } from '../types/auth';
 import { WEEKDAY_LABEL_MAP } from '../types/gym';
 import { exportReportsToExcel, exportReportsToPdf } from '../utils/reportExport';
 import { buildWhatsAppUrl, formatEGP, getCairoTodayKey } from '../utils/validation';
+import { JoinRequestsReportCard } from './JoinRequestsReportCard';
 
 interface ReportsViewProps {
   currentUser: UserAccount;
@@ -1242,6 +1243,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
                 </div>
               ))}
           </section>
+
+          {/* 6. Community Join Requests Report Card (Leads per week, conversion rate, sport & goal breakdown) */}
+          <JoinRequestsReportCard currentUser={currentUser} />
 
           <p className="text-[11px] text-zinc-500 flex items-center justify-between gap-2">
             <span>تم التحديث بتوقيت القاهرة: {data.generatedAtCairo}</span>

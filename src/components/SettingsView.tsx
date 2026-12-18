@@ -8,6 +8,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  Flag,
   Loader2,
   MapPin,
   MessageSquare,
@@ -15,6 +16,7 @@ import {
   RotateCcw,
   Save,
   ShieldAlert,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -24,6 +26,7 @@ import {
   exportFullBackupJson,
   rebuildAllSummariesAdminOnly,
 } from '../services/backupService';
+import { flagStaleJoinRequestsForRetention } from '../services/joinRequestsService';
 import {
   resolveSystemSettings,
   SYSTEM_SETTINGS_DEFAULTS,
@@ -42,7 +45,7 @@ interface SettingsViewProps {
   adminProfile: UserAccount;
 }
 
-type TemplateKey = 'expiring' | 'debt' | 'absent';
+type TemplateKey = 'expiring' | 'debt' | 'absent' | 'joinReply';
 
 export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
   const { settings, refreshSettings } = useAuth();
@@ -86,13 +89,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
   const [templateExpiring, setTemplateExpiring] = useState(resolved.whatsappTemplateExpiring);
   const [templateDebt, setTemplateDebt] = useState(resolved.whatsappTemplateDebt);
   const [templateAbsent, setTemplateAbsent] = useState(resolved.whatsappTemplateAbsent);
+  const [templateJoinReply, setTemplateJoinReply] = useState(resolved.whatsappTemplateJoinReply);
   const [activeTemplatePreview, setActiveTemplatePreview] = useState<TemplateKey>('expiring');
+
+  // 5. Public "Join the Community" Form & Retention
+  const [joinFormEnabled, setJoinFormEnabled] = useState(resolved.joinFormEnabled);
+  const [joinFormWelcomeText, setJoinFormWelcomeText] = useState(resolved.joinFormWelcomeText);
+  const [joinFormRetentionDaysRaw, setJoinFormRetentionDaysRaw] = useState(
+    String(resolved.joinFormRetentionDays)
+  );
+  const [retentionBusy, setRetentionBusy] = useState(false);
+  const [retentionNotice, setRetentionNotice] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  // 5. Admin Backup & Summary Rebuild State
+  // 6. Admin Backup & Summary Rebuild State
   const [backupBusy, setBackupBusy] = useState<'json' | 'excel' | 'rebuild' | null>(null);
   const [backupProgress, setBackupProgress] = useState<{ label: string; pct: number } | null>(null);
   const [backupNotice, setBackupNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(
@@ -122,6 +138,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
     setTemplateExpiring(r.whatsappTemplateExpiring);
     setTemplateDebt(r.whatsappTemplateDebt);
     setTemplateAbsent(r.whatsappTemplateAbsent);
+    setTemplateJoinReply(r.whatsappTemplateJoinReply);
+    setJoinFormEnabled(r.joinFormEnabled);
+    setJoinFormWelcomeText(r.joinFormWelcomeText);
+    setJoinFormRetentionDaysRaw(String(r.joinFormRetentionDays));
   }, [settings, adminProfile.phone]);
 
   const handleCaptureCurrentLocation = () => {
@@ -167,13 +187,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
     };
     if (target === 'expiring') setTemplateExpiring(appendVar);
     else if (target === 'debt') setTemplateDebt(appendVar);
-    else setTemplateAbsent(appendVar);
+    else if (target === 'absent') setTemplateAbsent(appendVar);
+    else setTemplateJoinReply(appendVar);
   };
 
   const resetTemplatesToDefault = () => {
     setTemplateExpiring(SYSTEM_SETTINGS_DEFAULTS.whatsappTemplateExpiring);
     setTemplateDebt(SYSTEM_SETTINGS_DEFAULTS.whatsappTemplateDebt);
     setTemplateAbsent(SYSTEM_SETTINGS_DEFAULTS.whatsappTemplateAbsent);
+    setTemplateJoinReply(SYSTEM_SETTINGS_DEFAULTS.whatsappTemplateJoinReply);
   };
 
   const previewTemplateText = (raw: string) => {
@@ -181,6 +203,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
       .replace(/\{name\}/g, 'أحمد محمود')
       .replace(/\{end_date\}/g, '2026-12-30')
       .replace(/\{amount\}/g, '350')
+      .replace(/\{goal\}/g, 'بناء العضلات والتضخيم')
+      .replace(/\{time\}/g, 'مساءً (5 م – 12 ص)')
       .replace(/\{gym_name\}/g, gymName || 'LIFE STYLE GYM');
   };
 
@@ -246,6 +270,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
       return;
     }
 
+    const parsedRetentionDays = parseLocalizedInt(joinFormRetentionDaysRaw);
+    if (Number.isNaN(parsedRetentionDays) || parsedRetentionDays < 7 || parsedRetentionDays > 365) {
+      setError('مدة الاحتفاظ بطلبات الانضمام يجب أن تكون بين 7 و365 يوماً.');
+      return;
+    }
+
+    if (joinFormWelcomeText.trim().length > 500) {
+      setError('الرسالة الترحيبية لنموذج الانضمام يجب ألا تتجاوز 500 حرف.');
+      return;
+    }
+
     setSaving(true);
     try {
       await updateSystemSettings(adminProfile, {
@@ -268,6 +303,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
         whatsappTemplateExpiring: templateExpiring,
         whatsappTemplateDebt: templateDebt,
         whatsappTemplateAbsent: templateAbsent,
+        whatsappTemplateJoinReply: templateJoinReply,
+        joinFormEnabled,
+        joinFormWelcomeText,
+        joinFormRetentionDays: parsedRetentionDays,
       });
       await refreshSettings();
       setSaved(true);
@@ -278,10 +317,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
     }
   };
 
+  const handleRunRetentionSweep = async () => {
+    setRetentionNotice(null);
+    const parsedDays = parseLocalizedInt(joinFormRetentionDaysRaw);
+    if (Number.isNaN(parsedDays) || parsedDays < 7 || parsedDays > 365) {
+      setRetentionNotice({
+        type: 'err',
+        text: 'يرجى إدخال مدة احتفاظ صالحة بين 7 و365 يوماً قبل الفحص.',
+      });
+      return;
+    }
+
+    setRetentionBusy(true);
+    try {
+      const res = await flagStaleJoinRequestsForRetention(adminProfile, parsedDays);
+      if (res.flaggedCount === 0) {
+        setRetentionNotice({
+          type: 'ok',
+          text: `تم فحص السجلات: لا توجد طلبات مفتوحة أقدم من ${parsedDays} يوماً (قبل ${res.cutoffDateKey}).`,
+        });
+      } else {
+        setRetentionNotice({
+          type: 'ok',
+          text: `تم تمييز ${res.flaggedCount} طلب انضمام أقدم من ${res.cutoffDateKey} للمراجعة والأرشفة الإدارية في تبويب «طلبات الانضمام» (دون حذف صامت).`,
+        });
+      }
+    } catch (err) {
+      setRetentionNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'تعذر فحص الطلبات المتأخرة حالياً.',
+      });
+    } finally {
+      setRetentionBusy(false);
+    }
+  };
+
   const previewMap: Record<TemplateKey, { label: string; value: string }> = {
     expiring: { label: 'تنبيه قرب انتهاء الاشتراك', value: templateExpiring },
     debt: { label: 'تذكير بسداد المديونية / الأقساط', value: templateDebt },
     absent: { label: 'رسالة متابعة الغائبين (+10 أيام)', value: templateAbsent },
+    joinReply: { label: 'الرد على طلبات الانضمام للمجتمع', value: templateJoinReply },
   };
 
   return (
@@ -765,6 +840,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
                   setter: setTemplateAbsent,
                   vars: ['{name}', '{gym_name}'],
                 },
+                {
+                  key: 'joinReply' as TemplateKey,
+                  id: 'tpl-join-reply',
+                  label: 'قالب الرد على طلبات الانضمام للمجتمع',
+                  value: templateJoinReply,
+                  setter: setTemplateJoinReply,
+                  vars: ['{name}', '{goal}', '{time}', '{gym_name}'],
+                },
               ] as const
             ).map((tpl) => (
               <div
@@ -811,8 +894,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
           <div className="rounded-xl border border-emerald-900/50 bg-emerald-950/20 p-3.5 space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-emerald-300 font-bold">
               <span>معاينة حية للرسالة: {previewMap[activeTemplatePreview].label}</span>
-              <div className="flex items-center gap-1">
-                {(['expiring', 'debt', 'absent'] as TemplateKey[]).map((k) => (
+              <div className="flex flex-wrap items-center gap-1">
+                {(['expiring', 'debt', 'absent', 'joinReply'] as TemplateKey[]).map((k) => (
                   <button
                     key={k}
                     type="button"
@@ -823,7 +906,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
                         : 'text-zinc-400 hover:text-white'
                     }`}
                   >
-                    {k === 'expiring' ? 'انتهاء' : k === 'debt' ? 'مديونية' : 'غياب'}
+                    {k === 'expiring'
+                      ? 'انتهاء'
+                      : k === 'debt'
+                        ? 'مديونية'
+                        : k === 'absent'
+                          ? 'غياب'
+                          : 'رد الانضمام'}
                   </button>
                 ))}
               </div>
@@ -832,6 +921,113 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
               {previewTemplateText(previewMap[activeTemplatePreview].value)}
             </p>
           </div>
+        </section>
+
+        {/* Section 5: Public "Join the Community" Lead Form & Retention Policy */}
+        <section className="rounded-xl border border-[#C9A84C]/35 bg-[#0b0b0d] p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-900 pb-3">
+            <div className="flex items-start gap-2.5">
+              <UserPlus className="w-5 h-5 text-[#C9A84C] shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-base font-extrabold text-[#C9A84C]">
+                  5. نموذج الانضمام العام للمجتمع وسياسة الاحتفاظ
+                </h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  تفعيل أو إيقاف النموذج العام على شاشة الدخول، تخصيص الرسالة الترحيبية، وتحديد مدة الاحتفاظ قبل التمييز للمراجعة.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setJoinFormEnabled((v) => !v)}
+              aria-pressed={joinFormEnabled}
+              className={`min-h-[42px] px-4 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
+                joinFormEnabled
+                  ? 'border-emerald-500/60 bg-emerald-950/50 text-emerald-300'
+                  : 'border-[#A52A2A]/70 bg-[#A52A2A]/20 text-red-200'
+              }`}
+            >
+              {joinFormEnabled ? 'النموذج العام مفعّل للزوار' : 'النموذج متوقف مؤقتاً (إعادة تفعيل)'}
+            </button>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="set-join-welcome" className="block text-xs font-semibold text-zinc-300">
+                الرسالة الترحيبية داخل نموذج الانضمام العام
+              </label>
+              <span className="text-[11px] font-mono-num text-zinc-500">
+                {joinFormWelcomeText.length}/500
+              </span>
+            </div>
+            <textarea
+              id="set-join-welcome"
+              rows={2}
+              maxLength={500}
+              value={joinFormWelcomeText}
+              onChange={(e) => setJoinFormWelcomeText(e.target.value)}
+              placeholder={SYSTEM_SETTINGS_DEFAULTS.joinFormWelcomeText}
+              className="w-full rounded-lg border border-zinc-800 bg-black p-3 text-xs sm:text-sm text-white placeholder-zinc-600 focus:border-[#C9A84C] focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+            <div className="space-y-1.5">
+              <label htmlFor="set-join-retention" className="block text-xs font-semibold text-zinc-300">
+                مدة الاحتفاظ بطلبات الانضمام (أيام)
+              </label>
+              <input
+                id="set-join-retention"
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                value={joinFormRetentionDaysRaw}
+                onChange={(e) => setJoinFormRetentionDaysRaw(e.target.value)}
+                className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3.5 text-sm text-white text-left tabular-nums focus:border-[#C9A84C] focus:outline-none"
+              />
+              <p className="text-[11px] text-zinc-500 leading-relaxed">
+                من 7 إلى 365 يوماً. يتم تمييز الطلبات الأقدم تلقائياً لتراجعها الإدارة وتؤرشفها مع سبب موثق — <strong className="text-zinc-300">لا يتم حذف أي سجل بصمت أبداً</strong>.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={retentionBusy || saving}
+                onClick={() => void handleRunRetentionSweep()}
+                className="w-full min-h-[44px] px-4 rounded-xl border border-amber-600/50 bg-amber-950/30 text-amber-200 hover:bg-amber-950/50 disabled:opacity-50 text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {retentionBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                ) : (
+                  <Flag className="w-4 h-4 text-amber-400 shrink-0" />
+                )}
+                <span>
+                  {retentionBusy
+                    ? 'جارٍ فحص الطلبات القديمة...'
+                    : `فحص وتمييز الطلبات الأقدم من ${joinFormRetentionDaysRaw || '30'} يوماً الآن`}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {retentionNotice && (
+            <div
+              className={`rounded-xl border px-3.5 py-2.5 text-xs flex items-start gap-2 ${
+                retentionNotice.type === 'ok'
+                  ? 'border-emerald-800/60 bg-emerald-950/30 text-emerald-200'
+                  : 'border-[#A52A2A]/60 bg-[#A52A2A]/15 text-red-200'
+              }`}
+            >
+              {retentionNotice.type === 'ok' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0 mt-0.5" />
+              )}
+              <span>{retentionNotice.text}</span>
+            </div>
+          )}
         </section>
 
         {/* Footer & Submit */}
@@ -859,7 +1055,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
         </div>
       </form>
 
-      {/* 5. Admin-only Full Backup & All-Summaries Maintenance (outside form) */}
+      {/* 6. Admin-only Full Backup & All-Summaries Maintenance (outside form) */}
       {adminProfile.role === 'admin' && (
         <section className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-900 pb-3">
@@ -867,7 +1063,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
               <DatabaseBackup className="w-5 h-5 text-[#C9A84C] shrink-0 mt-0.5" />
               <div>
                 <h2 className="text-base font-extrabold text-[#C9A84C]">
-                  5. النسخ الاحتياطي الشامل وإعادة بناء الملخصات
+                  6. النسخ الاحتياطي الشامل وإعادة بناء الملخصات
                 </h2>
                 <p className="text-xs text-zinc-400 mt-0.5">
                   تصدير نسخة احتياطية كاملة (JSON أو Excel) وإعادة احتساب ملخصات المالية والحضور والتشغيل من السجلات المصدرية.

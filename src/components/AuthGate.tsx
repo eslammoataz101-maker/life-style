@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -7,7 +7,11 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  MapPin,
+  MessageCircle,
+  Phone,
   ShieldCheck,
+  Sparkles,
   UserCheck,
 } from 'lucide-react';
 import gymHeroImg from '../assets/images/gym-hero.webp';
@@ -18,9 +22,20 @@ import {
   changeOwnPassword,
   loginWithIdentifier,
 } from '../services/authService';
-import { translateFirebaseAuthError } from '../utils/validation';
+import { getPublicGymProfile } from '../services/joinRequestsService';
+import type { PublicGymProfile } from '../types/auth';
+import {
+  buildWhatsAppUrl,
+  isValidEgyptianPhone,
+  toWesternDigits,
+  translateFirebaseAuthError,
+} from '../utils/validation';
 import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAInstallButton';
+
+const PublicJoinModal = lazy(() =>
+  import('./PublicJoinModal').then((m) => ({ default: m.PublicJoinModal }))
+);
 
 const AuthVisualPanel: React.FC<{ isSetup: boolean }> = ({ isSetup }) => {
   const [bgFailed, setBgFailed] = useState(false);
@@ -331,6 +346,20 @@ export const LoginScreen: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsConsoleEnable, setNeedsConsoleEnable] = useState(false);
+  const [showJoinModal, setShowJoinModal] = useState(false);
+  const [publicProfile, setPublicProfile] = useState<PublicGymProfile | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    void getPublicGymProfile().then((prof) => {
+      if (mounted && prof) {
+        setPublicProfile(prof);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -450,6 +479,64 @@ export const LoginScreen: React.FC = () => {
             </button>
           </form>
 
+          {/* Public "Join the Community" Lead Card (no self-account creation) */}
+          <div className="rounded-xl border border-[#C9A84C]/35 bg-[#0b0b0d] p-4 sm:p-5 space-y-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <p className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#C9A84C] shrink-0" />
+                  <span>لست عضواً؟ انضم إلى مجتمع LIFE STYLE GYM</span>
+                </p>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  أرسل طلب انضمام مبدئي ليتواصل معك فريق الاستقبال وتحديد أنسب برنامج واشتراك لك.
+                </p>
+              </div>
+            </div>
+
+            {publicProfile && (publicProfile.phone || publicProfile.address) && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-300 pt-0.5">
+                {publicProfile.phone && (
+                  <a
+                    href={`tel:${toWesternDigits(publicProfile.phone).replace(/\s+/g, '')}`}
+                    dir="ltr"
+                    className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-lg border border-zinc-800 bg-black text-zinc-200 hover:border-[#C9A84C] transition-colors font-mono-num"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-[#C9A84C] shrink-0" />
+                    <span>{publicProfile.phone}</span>
+                  </a>
+                )}
+                {publicProfile.phone && isValidEgyptianPhone(publicProfile.phone) && (
+                  <a
+                    href={buildWhatsAppUrl(
+                      publicProfile.phone,
+                      `مرحباً إدارة ${publicProfile.gymName}، أود الاستفسار عن الاشتراك والانضمام للنادي.`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 rounded-lg border border-emerald-800/60 bg-emerald-950/30 text-emerald-300 hover:border-emerald-500 transition-colors font-semibold"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>واتساب</span>
+                  </a>
+                )}
+                {publicProfile.address && (
+                  <span className="inline-flex items-center gap-1 text-zinc-400">
+                    <MapPin className="w-3.5 h-3.5 text-[#C9A84C] shrink-0" />
+                    <span>{publicProfile.address}</span>
+                  </span>
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowJoinModal(true)}
+              className="w-full min-h-[46px] rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>سجّل بياناتك</span>
+            </button>
+          </div>
+
           <div className="pt-4 border-t border-zinc-900 text-xs text-zinc-500 leading-relaxed">
             التسجيل الذاتي مغلق لحماية بيانات الأعضاء. يتم إنشاء جميع الحسابات حصرياً من خلال إدارة النادي.
           </div>
@@ -461,6 +548,21 @@ export const LoginScreen: React.FC = () => {
       </div>
 
       <AuthVisualPanel isSetup={false} />
+
+      {showJoinModal && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 bg-black/95 flex items-center justify-center p-6 text-sm text-zinc-300">
+              جارٍ تحميل نموذج الانضمام...
+            </div>
+          }
+        >
+          <PublicJoinModal
+            initialProfile={publicProfile}
+            onBack={() => setShowJoinModal(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

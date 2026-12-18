@@ -1269,3 +1269,119 @@ export interface AnnouncementRecord {
   pendingSync?: boolean;
 }
 
+// ============================================================================
+// Public "Join the Community" Lead Requests
+// ============================================================================
+
+export type JoinRequestGoal =
+  | 'weight_loss'
+  | 'muscle_gain'
+  | 'fitness'
+  | 'rehab'
+  | 'other';
+
+export type JoinRequestPreferredTime = 'morning' | 'afternoon' | 'evening';
+
+export type JoinRequestGender = '' | 'male' | 'female';
+
+export type JoinRequestAgeGroup =
+  | ''
+  | 'under_18'
+  | '18_24'
+  | '25_34'
+  | '35_44'
+  | '45_plus';
+
+export type JoinRequestStatus =
+  | 'new'
+  | 'contacted'
+  | 'converted'
+  | 'rejected'
+  | 'archived';
+
+export const JOIN_REQUEST_GOAL_LABELS_AR: Record<JoinRequestGoal, string> = {
+  weight_loss: 'إنقاص الوزن وحرق الدهون',
+  muscle_gain: 'بناء العضلات والتضخيم',
+  fitness: 'لياقة بدنية عامة',
+  rehab: 'تأهيل وعلاج طبيعي رياضي',
+  other: 'هدف آخر',
+};
+
+export const JOIN_REQUEST_TIME_LABELS_AR: Record<JoinRequestPreferredTime, string> = {
+  morning: 'صباحاً (7 ص – 12 ظ)',
+  afternoon: 'ظهراً / عصراً (12 ظ – 5 م)',
+  evening: 'مساءً (5 م – 12 ص)',
+};
+
+export const JOIN_REQUEST_GENDER_LABELS_AR: Record<Exclude<JoinRequestGender, ''>, string> = {
+  male: 'ذكر',
+  female: 'أنثى',
+};
+
+export const JOIN_REQUEST_AGE_GROUP_LABELS_AR: Record<
+  Exclude<JoinRequestAgeGroup, ''>,
+  string
+> = {
+  under_18: 'أقل من 18 سنة',
+  '18_24': '18 – 24 سنة',
+  '25_34': '25 – 34 سنة',
+  '35_44': '35 – 44 سنة',
+  '45_plus': '45 سنة فأكثر',
+};
+
+export const JOIN_REQUEST_STATUS_LABELS_AR: Record<JoinRequestStatus, string> = {
+  new: 'جديد',
+  contacted: 'تم التواصل',
+  converted: 'تم التحويل لعضو',
+  rejected: 'مرفوض / معتذر',
+  archived: 'مؤرشف (منتهي الصلاحية)',
+};
+
+export const JOIN_REQUEST_VALIDATION_LIMITS = {
+  minNameLength: 2,
+  maxNameLength: 100,
+  maxNotesLength: 300,
+  maxStaffNotesLength: 500,
+  maxStatusReasonLength: 300,
+  minBirthYear: 1940,
+  maxBirthYear: 2016,
+  minFillTimeMs: 3000,
+  maxSportsSelected: 10,
+} as const;
+
+export interface JoinRequestRecord {
+  id: string; // Deterministic `lead_${sha256(phone).slice(0, 32)}`
+  phoneHash: string; // Full 64-char SHA-256 hex of normalized phone
+  fullName: string;
+  fullNameLower: string;
+  phone: string;
+  ageGroup: JoinRequestAgeGroup;
+  birthYear: number; // 0 if omitted or 1940..2016
+  gender: JoinRequestGender;
+  goal: JoinRequestGoal;
+  preferredSportIds: string[];
+  preferredSportNames: string[];
+  preferredTime: JoinRequestPreferredTime;
+  notes: string;
+  consentGiven: boolean;
+  consentTimestamp: Timestamp | null;
+  source: 'public_join_form';
+  submittedDate: string; // YYYY-MM-DD (Africa/Cairo)
+  status: JoinRequestStatus;
+  assignedStaffUid: string;
+  assignedStaffName: string;
+  staffNotes: string;
+  statusReason: string;
+  convertedMemberId: string;
+  convertedAt: Timestamp | null;
+  flaggedForDeletion: boolean;
+  flaggedReason: string;
+  archivedAt: Timestamp | null;
+  archivedBy: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+  updatedBy: string;
+  pendingSync?: boolean;
+}
+
+

@@ -19,6 +19,7 @@ import {
   Trophy,
   UserCheck,
   UserCircle,
+  UserPlus,
   Users,
   Video,
   Wallet,
@@ -35,6 +36,7 @@ import { OfflineBanner } from './components/OfflineBanner';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import type { Phase1Tab } from './components/RoleOverviewView';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { subscribeNewJoinRequestsCount } from './services/joinRequestsService';
 import { subscribeMyUnreadNotificationCount } from './services/notificationsService';
 import { ROLE_LABELS_AR } from './types/auth';
 
@@ -53,6 +55,9 @@ const AttendanceView = lazy(() =>
 );
 const MembersView = lazy(() =>
   import('./components/MembersView').then((m) => ({ default: m.MembersView }))
+);
+const JoinRequestsView = lazy(() =>
+  import('./components/JoinRequestsView').then((m) => ({ default: m.JoinRequestsView }))
 );
 const SubscriptionsView = lazy(() =>
   import('./components/SubscriptionsView').then((m) => ({ default: m.SubscriptionsView }))
@@ -132,14 +137,20 @@ const WorkspaceShell: React.FC = () => {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [summaryVersion, setSummaryVersion] = useState(0);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [newJoinRequestsCount, setNewJoinRequestsCount] = useState(0);
 
   useEffect(() => {
     if (!userProfile || !userProfile.active || userProfile.mustChangePassword) {
       setUnreadNotifCount(0);
+      setNewJoinRequestsCount(0);
       return;
     }
-    const unsub = subscribeMyUnreadNotificationCount(userProfile, setUnreadNotifCount);
-    return () => unsub();
+    const unsubNotif = subscribeMyUnreadNotificationCount(userProfile, setUnreadNotifCount);
+    const unsubLeads = subscribeNewJoinRequestsCount(userProfile, setNewJoinRequestsCount);
+    return () => {
+      unsubNotif();
+      unsubLeads();
+    };
   }, [userProfile]);
 
   const navItems: NavItem[] = useMemo(() => {
@@ -164,6 +175,7 @@ const WorkspaceShell: React.FC = () => {
     ];
     if (userProfile.role === 'admin' || userProfile.role === 'staff') {
       items.push(
+        { id: 'joinRequests', label: 'طلبات الانضمام', icon: UserPlus },
         { id: 'finance', label: 'المالية', icon: Wallet },
         { id: 'coaches', label: 'المدربون', icon: UserCheck },
         { id: 'reports', label: 'التقارير', icon: BarChart3 }
@@ -285,6 +297,15 @@ const WorkspaceShell: React.FC = () => {
                     {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
                   </span>
                 )}
+                {item.id === 'joinRequests' && newJoinRequestsCount > 0 && (
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
+                      active ? 'bg-black/25 text-black' : 'bg-[#A52A2A] text-white'
+                    }`}
+                  >
+                    {newJoinRequestsCount > 99 ? '99+' : newJoinRequestsCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -397,6 +418,7 @@ const WorkspaceShell: React.FC = () => {
                   gymName={gymName}
                   onNavigate={setActiveTab}
                   summaryVersion={summaryVersion}
+                  newJoinRequestsCount={newJoinRequestsCount}
                 />
               ))}
             {safeTab === 'attendance' && (
@@ -412,6 +434,14 @@ const WorkspaceShell: React.FC = () => {
                 onDataChanged={() => setSummaryVersion((v) => v + 1)}
               />
             )}
+            {safeTab === 'joinRequests' &&
+              (userProfile.role === 'admin' || userProfile.role === 'staff') && (
+                <JoinRequestsView
+                  currentUser={userProfile}
+                  settings={settings}
+                  onDataChanged={() => setSummaryVersion((v) => v + 1)}
+                />
+              )}
             {safeTab === 'subscriptions' && (
               <SubscriptionsView
                 currentUser={userProfile}
@@ -566,6 +596,15 @@ const WorkspaceShell: React.FC = () => {
                           }`}
                         >
                           {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                        </span>
+                      )}
+                      {item.id === 'joinRequests' && newJoinRequestsCount > 0 && (
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
+                            active ? 'bg-black/25 text-black' : 'bg-[#A52A2A] text-white'
+                          }`}
+                        >
+                          {newJoinRequestsCount > 99 ? '99+' : newJoinRequestsCount}
                         </span>
                       )}
                     </button>

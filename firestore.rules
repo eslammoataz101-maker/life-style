@@ -165,7 +165,10 @@ service cloud.firestore {
         'ATTENDANCE_SUMMARIES_REBUILT',
         'FULL_BACKUP_EXPORTED',
         'ANNOUNCEMENT_CREATED',
-        'ANNOUNCEMENT_ARCHIVED'
+        'ANNOUNCEMENT_ARCHIVED',
+        'JOIN_REQUEST_UPDATED',
+        'JOIN_REQUEST_CONVERTED',
+        'JOIN_REQUEST_ARCHIVED'
       ];
     }
 
@@ -211,7 +214,9 @@ service cloud.firestore {
         'PLAN_TEMPLATE_SAVED',
         'NOTIFICATION_SENT',
         'ANNOUNCEMENT_CREATED',
-        'ANNOUNCEMENT_ARCHIVED'
+        'ANNOUNCEMENT_ARCHIVED',
+        'JOIN_REQUEST_UPDATED',
+        'JOIN_REQUEST_CONVERTED'
       ];
     }
 
@@ -306,6 +311,7 @@ service cloud.firestore {
           'qrRefreshSeconds',
           'geofenceEnabled', 'gymLatitude', 'gymLongitude', 'geofenceRadiusMeters',
           'whatsappTemplateExpiring', 'whatsappTemplateDebt', 'whatsappTemplateAbsent',
+          'joinFormEnabled', 'joinFormWelcomeText', 'joinFormRetentionDays', 'whatsappTemplateJoinReply',
           'updatedAt', 'updatedBy'
         ])
         && isValidString(data.gymName, 2, 100)
@@ -330,6 +336,10 @@ service cloud.firestore {
         && (!('whatsappTemplateExpiring' in data) || isValidString(data.whatsappTemplateExpiring, 0, 500))
         && (!('whatsappTemplateDebt' in data) || isValidString(data.whatsappTemplateDebt, 0, 500))
         && (!('whatsappTemplateAbsent' in data) || isValidString(data.whatsappTemplateAbsent, 0, 500))
+        && (!('joinFormEnabled' in data) || data.joinFormEnabled is bool)
+        && (!('joinFormWelcomeText' in data) || isValidString(data.joinFormWelcomeText, 0, 500))
+        && (!('joinFormRetentionDays' in data) || (data.joinFormRetentionDays is int && data.joinFormRetentionDays >= 7 && data.joinFormRetentionDays <= 365))
+        && (!('whatsappTemplateJoinReply' in data) || isValidString(data.whatsappTemplateJoinReply, 0, 500))
         && data.updatedAt == request.time
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid;
@@ -1713,6 +1723,81 @@ service cloud.firestore {
         && isValidString(data.createdByName, 1, 100);
     }
 
+    function isValidPublicGymProfile(data) {
+      return data.keys().hasAll([
+          'gymName', 'gymNameEn', 'phone', 'address', 'workingHours',
+          'joinFormEnabled', 'joinFormWelcomeText', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'gymName', 'gymNameEn', 'phone', 'address', 'workingHours',
+          'joinFormEnabled', 'joinFormWelcomeText', 'updatedAt'
+        ])
+        && isValidString(data.gymName, 2, 100)
+        && isValidString(data.gymNameEn, 2, 100)
+        && isValidString(data.phone, 0, 15)
+        && isValidString(data.address, 0, 300)
+        && isValidString(data.workingHours, 0, 120)
+        && data.joinFormEnabled is bool
+        && isValidString(data.joinFormWelcomeText, 0, 500)
+        && data.updatedAt == request.time;
+    }
+
+    function isValidJoinRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'phoneHash', 'fullName', 'fullNameLower', 'phone',
+          'ageGroup', 'birthYear', 'gender', 'goal',
+          'preferredSportIds', 'preferredSportNames', 'preferredTime', 'notes',
+          'consentGiven', 'consentTimestamp', 'source', 'submittedDate', 'status',
+          'assignedStaffUid', 'assignedStaffName', 'staffNotes', 'statusReason',
+          'convertedMemberId', 'convertedAt', 'flaggedForDeletion', 'flaggedReason',
+          'archivedAt', 'archivedBy', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'phoneHash', 'fullName', 'fullNameLower', 'phone',
+          'ageGroup', 'birthYear', 'gender', 'goal',
+          'preferredSportIds', 'preferredSportNames', 'preferredTime', 'notes',
+          'consentGiven', 'consentTimestamp', 'source', 'submittedDate', 'status',
+          'assignedStaffUid', 'assignedStaffName', 'staffNotes', 'statusReason',
+          'convertedMemberId', 'convertedAt', 'flaggedForDeletion', 'flaggedReason',
+          'archivedAt', 'archivedBy', 'createdAt', 'updatedAt', 'updatedBy'
+        ])
+        && isValidId(data.id)
+        && data.id == requestId
+        && data.id.matches('^lead_[a-f0-9]{32,64}$')
+        && isValidString(data.phoneHash, 64, 64)
+        && data.phoneHash.matches('^[a-f0-9]{64}$')
+        && isValidString(data.fullName, 2, 100)
+        && isValidString(data.fullNameLower, 2, 120)
+        && isValidEgyptianPhone(data.phone)
+        && data.ageGroup in ['', 'under_18', '18_24', '25_34', '35_44', '45_plus']
+        && data.birthYear is int
+        && (data.birthYear == 0 || (data.birthYear >= 1940 && data.birthYear <= 2016))
+        && data.gender in ['', 'male', 'female']
+        && data.goal in ['weight_loss', 'muscle_gain', 'fitness', 'rehab', 'other']
+        && isValidStringList(data.preferredSportIds, 0, 10)
+        && isValidStringList(data.preferredSportNames, 0, 10)
+        && data.preferredTime in ['morning', 'afternoon', 'evening']
+        && isValidString(data.notes, 0, 300)
+        && data.consentGiven == true
+        && data.consentTimestamp is timestamp
+        && data.source == 'public_join_form'
+        && isValidDateStr(data.submittedDate)
+        && data.status in ['new', 'contacted', 'converted', 'rejected', 'archived']
+        && (data.assignedStaffUid == '' || isValidId(data.assignedStaffUid))
+        && isValidString(data.assignedStaffName, 0, 100)
+        && isValidString(data.staffNotes, 0, 500)
+        && isValidString(data.statusReason, 0, 300)
+        && (data.convertedMemberId == '' || isValidId(data.convertedMemberId))
+        && (data.convertedAt == null || data.convertedAt is timestamp)
+        && data.flaggedForDeletion is bool
+        && isValidString(data.flaggedReason, 0, 300)
+        && (data.archivedAt == null || data.archivedAt is timestamp)
+        && (data.archivedBy == '' || isValidId(data.archivedBy))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (data.updatedBy == '' || isValidId(data.updatedBy));
+    }
+
     // =========================================================================
     // Phase 1 Collection Rules
     // =========================================================================
@@ -1743,8 +1828,19 @@ service cloud.firestore {
           'qrRefreshSeconds',
           'geofenceEnabled', 'gymLatitude', 'gymLongitude', 'geofenceRadiusMeters',
           'whatsappTemplateExpiring', 'whatsappTemplateDebt', 'whatsappTemplateAbsent',
+          'joinFormEnabled', 'joinFormWelcomeText', 'joinFormRetentionDays', 'whatsappTemplateJoinReply',
           'updatedAt', 'updatedBy'
         ]);
+      allow delete: if false;
+    }
+
+    // Public non-PII gym profile (phone/address/workingHours + Join form toggle & welcome text)
+    match /system/publicProfile {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && isValidPublicGymProfile(incoming())
+        && (isAdmin() || isFirstRunBootstrap());
       allow delete: if false;
     }
 
@@ -1961,14 +2057,15 @@ service cloud.firestore {
     // Phase 2 Collection Rules
     // =========================================================================
 
-    // 1. Sports / Activities (Admin writes, active users read; trainees only see active sports)
+    // 1. Sports / Activities (Admin writes; active sports are publicly readable for the Join Community lead form)
     match /sports/{sportId} {
-      allow get: if isSignedIn()
-        && isValidId(sportId)
-        && isActiveUser()
-        && (isAdminOrStaff() || isCoach() || existing().active == true);
-      allow list: if isActiveUser()
-        && (isAdminOrStaff() || isCoach() || resource.data.active == true);
+      allow get: if isValidId(sportId)
+        && (
+          existing().active == true
+          || (isActiveUser() && (isAdminOrStaff() || isCoach()))
+        );
+      allow list: if resource.data.active == true
+        || (isActiveUser() && (isAdminOrStaff() || isCoach()));
       allow create: if isSignedIn()
         && isValidId(sportId)
         && isValidSport(incoming(), sportId)
@@ -3519,6 +3616,80 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'active', 'expiresAt', 'priority', 'updatedAt'
         ]);
+      allow delete: if false;
+    }
+
+    // 32. Public "Join the Community" Lead Requests
+    //     Unauthenticated create-only (strict whitelist, deterministic hashed phone ID, status=='new', request.time)
+    //     Admin & Staff read/update; nobody hard-deletes; Admin soft-archives with mandatory reason.
+    match /joinRequests/{requestId} {
+      allow get: if isSignedIn()
+        && isValidId(requestId)
+        && isAdminOrStaff();
+      allow list: if isAdminOrStaff();
+      allow create: if isValidId(requestId)
+        && isValidJoinRequest(incoming(), requestId)
+        && (
+          !exists(/databases/$(database)/documents/system/publicProfile)
+          || get(/databases/$(database)/documents/system/publicProfile).data.joinFormEnabled == true
+        )
+        && incoming().status == 'new'
+        && incoming().consentGiven == true
+        && incoming().consentTimestamp == request.time
+        && incoming().assignedStaffUid == ''
+        && incoming().assignedStaffName == ''
+        && incoming().staffNotes == ''
+        && incoming().statusReason == ''
+        && incoming().convertedMemberId == ''
+        && incoming().convertedAt == null
+        && incoming().flaggedForDeletion == false
+        && incoming().flaggedReason == ''
+        && incoming().archivedAt == null
+        && incoming().archivedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == '';
+      allow update: if isSignedIn()
+        && isValidId(requestId)
+        && isAdminOrStaff()
+        && isValidJoinRequest(incoming(), requestId)
+        && incoming().id == existing().id
+        && incoming().phoneHash == existing().phoneHash
+        && incoming().fullName == existing().fullName
+        && incoming().fullNameLower == existing().fullNameLower
+        && incoming().phone == existing().phone
+        && incoming().ageGroup == existing().ageGroup
+        && incoming().birthYear == existing().birthYear
+        && incoming().gender == existing().gender
+        && incoming().goal == existing().goal
+        && incoming().preferredSportIds == existing().preferredSportIds
+        && incoming().preferredSportNames == existing().preferredSportNames
+        && incoming().preferredTime == existing().preferredTime
+        && incoming().notes == existing().notes
+        && incoming().consentGiven == existing().consentGiven
+        && incoming().consentTimestamp == existing().consentTimestamp
+        && incoming().source == existing().source
+        && incoming().submittedDate == existing().submittedDate
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'assignedStaffUid', 'assignedStaffName', 'staffNotes',
+          'statusReason', 'convertedMemberId', 'convertedAt',
+          'flaggedForDeletion', 'flaggedReason', 'archivedAt', 'archivedBy',
+          'updatedAt', 'updatedBy'
+        ])
+        && (incoming().status != 'rejected' || isValidString(incoming().statusReason, 3, 300))
+        && (incoming().status != 'converted' || (isValidId(incoming().convertedMemberId) && incoming().convertedAt is timestamp))
+        && (
+          incoming().status != 'archived'
+          || (
+            isAdmin()
+            && isValidString(incoming().statusReason, 3, 300)
+            && incoming().archivedAt == request.time
+            && incoming().archivedBy == request.auth.uid
+          )
+        );
       allow delete: if false;
     }
   }

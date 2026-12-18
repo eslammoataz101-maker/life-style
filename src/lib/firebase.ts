@@ -1,4 +1,9 @@
 import { initializeApp } from 'firebase/app';
+import {
+  initializeAppCheck,
+  ReCaptchaV3Provider,
+  type AppCheck,
+} from 'firebase/app-check';
 import { getAuth } from 'firebase/auth';
 import {
   doc,
@@ -14,6 +19,22 @@ import firebaseConfig from '../../firebase-applet-config.json';
 
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
+
+// Initialize Firebase App Check (reCAPTCHA v3) when VITE_FIREBASE_APPCHECK_SITE_KEY is configured
+const appCheckSiteKey = (import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY || '').trim();
+export let appCheck: AppCheck | null = null;
+export const isAppCheckConfigured = Boolean(appCheckSiteKey);
+
+if (typeof window !== 'undefined' && appCheckSiteKey) {
+  try {
+    appCheck = initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch (err) {
+    console.error('Firebase App Check initialization error:', err);
+  }
+}
 
 // Enable Cloud Firestore offline persistence (multi-tab IndexedDB cache)
 // plus automatic long-polling detection for proxies/iframes/mobile networks.

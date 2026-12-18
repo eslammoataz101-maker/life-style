@@ -129,3 +129,21 @@
 75. **P4-35 Staff Logging Full Backup Export**: Staff attempts to write `FULL_BACKUP_EXPORTED` to `/auditLogs/{id}` or read Admin-only financial/payroll collections for backup (`PERMISSION_DENIED`).
 76. **P4-36 Staff Rebuilding Attendance Summaries or Corrupting Monthly Rollup**: Staff attempts to write `ATTENDANCE_SUMMARIES_REBUILT` to `/auditLogs/{id}` or submit negative `totalCheckIns: -5` to `/attendanceMonthly/{monthKey}` (`PERMISSION_DENIED`).
 
+### Public "Join the Community" Lead Form & App Check Security (JR-01 to JR-10)
+- **Public Read Isolation**: Unauthenticated visitors read ONLY `/system/publicProfile` (gym contact details + form toggle + welcome text) and `active == true` docs in `/sports`; internal `/system/settings` (geofence GPS coordinates, check-in modes, internal templates) remain strictly protected.
+- **Unauthenticated Create-Only `/joinRequests/{requestId}`**: Deterministic hashed phone ID (`lead_<sha256>`), strict 31-field whitelist, exact types/lengths (`notes` <= 300 chars, valid Egyptian phone `^01[0125][0-9]{8}$`), mandatory `consentGiven == true`, forced `status == 'new'`, `createdAt == request.time`, and zero public `get`/`list`/`update`/`delete`.
+- **Bot Mitigation (Firebase App Check + Honeypot + Min Fill Time)**: Rules alone cannot rate-limit unauthenticated writes, so Firebase App Check (`ReCaptchaV3Provider` via `VITE_FIREBASE_APPCHECK_SITE_KEY`), a hidden honeypot field, and a >=3s fill-time gate deter automated spam.
+- **Zero Hard Deletes & Retention Flagging**: `allow delete: if false;` on `/joinRequests`; requests older than `joinFormRetentionDays` are flagged for Admin soft-archival (`status: 'archived'`) with a mandatory reason (`>= 3` chars) — never silently deleted.
+
+77. **JR-01 Extra Unwhitelisted Fields**: Unauthenticated create on `/joinRequests/{id}` containing an extra key (`vipLevel`) (`PERMISSION_DENIED`).
+78. **JR-02 Oversized Notes Text**: Unauthenticated create with `notes` > 300 chars (`PERMISSION_DENIED`).
+79. **JR-03 Forged Status or Timestamp**: Unauthenticated create with `status: 'converted'` or backdated `createdAt` (`PERMISSION_DENIED`).
+80. **JR-04 Public Read / List on `/joinRequests`**: Unauthenticated visitor calls `get` or `list` on `/joinRequests` (`PERMISSION_DENIED`).
+81. **JR-05 Hard Delete Attempt on `/joinRequests`**: Unauthenticated, Staff, or Admin attempts `delete` on `/joinRequests/{id}` (`PERMISSION_DENIED`).
+82. **JR-06 Invalid Phone Format**: Unauthenticated create with non-Egyptian phone (`0501234567` or `01912345678`) (`PERMISSION_DENIED`).
+83. **JR-07 Duplicate Deterministic Phone ID Overwrite**: Unauthenticated visitor attempts `update` / overwrite on an existing `/joinRequests/lead_<hash>` document (`PERMISSION_DENIED`).
+84. **JR-08 Trainee Access Attempt**: Trainee calls `list` or `get` on `/joinRequests` (`PERMISSION_DENIED`).
+85. **JR-09 Coach Access Attempt**: Coach calls `list`, `get`, or `update` on `/joinRequests` (`PERMISSION_DENIED`).
+86. **JR-10 Missing Consent or Non-Deterministic ID**: Unauthenticated create with `consentGiven: false` or unhashed document ID (`PERMISSION_DENIED`).
+
+

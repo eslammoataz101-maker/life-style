@@ -27,13 +27,14 @@ import {
   type QueryConstraint,
 } from 'firebase/firestore';
 import { auth, db, firebaseConfig, handleFirestoreError, OperationType } from '../lib/firebase';
-import type {
-  AccountsSummary,
-  AuditAction,
-  AuditLogEntry,
-  SystemSettings,
-  UserAccount,
-  UserRole,
+import {
+  SYSTEM_SETTINGS_DEFAULTS,
+  type AccountsSummary,
+  type AuditAction,
+  type AuditLogEntry,
+  type SystemSettings,
+  type UserAccount,
+  type UserRole,
 } from '../types/auth';
 import {
   generateInternalAuthEmail,
@@ -172,8 +173,23 @@ export async function bootstrapFirstAdmin(input: FirstAdminSetupInput): Promise<
     timezone: 'Africa/Cairo',
     currency: 'EGP',
     workingHours: 'يومياً من 7:00 صباحاً حتى 12:00 منتصف الليل',
+    joinFormEnabled: SYSTEM_SETTINGS_DEFAULTS.joinFormEnabled,
+    joinFormWelcomeText: SYSTEM_SETTINGS_DEFAULTS.joinFormWelcomeText,
+    joinFormRetentionDays: SYSTEM_SETTINGS_DEFAULTS.joinFormRetentionDays,
+    whatsappTemplateJoinReply: SYSTEM_SETTINGS_DEFAULTS.whatsappTemplateJoinReply,
     updatedAt: now,
     updatedBy: uid,
+  });
+
+  batch.set(doc(db, 'system', 'publicProfile'), {
+    gymName,
+    gymNameEn: 'LIFE STYLE GYM',
+    phone,
+    address: 'القاهرة، مصر',
+    workingHours: 'يومياً من 7:00 صباحاً حتى 12:00 منتصف الليل',
+    joinFormEnabled: SYSTEM_SETTINGS_DEFAULTS.joinFormEnabled,
+    joinFormWelcomeText: SYSTEM_SETTINGS_DEFAULTS.joinFormWelcomeText,
+    updatedAt: now,
   });
 
   batch.set(doc(db, 'admins', uid), {
@@ -842,6 +858,10 @@ export interface UpdateSystemSettingsInput {
   whatsappTemplateExpiring?: string;
   whatsappTemplateDebt?: string;
   whatsappTemplateAbsent?: string;
+  joinFormEnabled?: boolean;
+  joinFormWelcomeText?: string;
+  joinFormRetentionDays?: number;
+  whatsappTemplateJoinReply?: string;
 }
 
 export async function updateSystemSettings(
@@ -978,12 +998,67 @@ export async function updateSystemSettings(
   checkTemplate(updates.whatsappTemplateExpiring, 'whatsappTemplateExpiring', 'قالب تنبيه انتهاء الاشتراك');
   checkTemplate(updates.whatsappTemplateDebt, 'whatsappTemplateDebt', 'قالب تذكير المديونية');
   checkTemplate(updates.whatsappTemplateAbsent, 'whatsappTemplateAbsent', 'قالب متابعة الغائبين');
+  checkTemplate(updates.whatsappTemplateJoinReply, 'whatsappTemplateJoinReply', 'قالب الرد على طلبات الانضمام');
+
+  if (typeof updates.joinFormEnabled === 'boolean') {
+    payload.joinFormEnabled = updates.joinFormEnabled;
+  }
+
+  if (updates.joinFormWelcomeText !== undefined) {
+    const trimmedWelcome = updates.joinFormWelcomeText.trim();
+    if (trimmedWelcome.length > 500) {
+      throw new Error('الرسالة الترحيبية لنموذج الانضمام يجب ألا تتجاوز 500 حرف.');
+    }
+    payload.joinFormWelcomeText = trimmedWelcome;
+  }
+
+  if (typeof updates.joinFormRetentionDays === 'number') {
+    const days = Math.trunc(updates.joinFormRetentionDays);
+    if (!Number.isFinite(days) || days < 7 || days > 365) {
+      throw new Error('مدة الاحتفاظ بطلبات الانضمام يجب أن تكون بين 7 و365 يوماً.');
+    }
+    payload.joinFormRetentionDays = days;
+  }
+
+  let effectiveJoinEnabled = updates.joinFormEnabled;
+  let effectiveJoinWelcome = updates.joinFormWelcomeText?.trim();
+  if (effectiveJoinEnabled === undefined || effectiveJoinWelcome === undefined) {
+    try {
+      const existingSnap = await getDoc(doc(db, 'system', 'settings'));
+      const existingData = existingSnap.exists() ? (existingSnap.data() as SystemSettings) : null;
+      if (effectiveJoinEnabled === undefined) {
+        effectiveJoinEnabled =
+          typeof existingData?.joinFormEnabled === 'boolean'
+            ? existingData.joinFormEnabled
+            : SYSTEM_SETTINGS_DEFAULTS.joinFormEnabled;
+      }
+      if (effectiveJoinWelcome === undefined) {
+        effectiveJoinWelcome =
+          typeof existingData?.joinFormWelcomeText === 'string'
+            ? existingData.joinFormWelcomeText
+            : SYSTEM_SETTINGS_DEFAULTS.joinFormWelcomeText;
+      }
+    } catch {
+      effectiveJoinEnabled ??= SYSTEM_SETTINGS_DEFAULTS.joinFormEnabled;
+      effectiveJoinWelcome ??= SYSTEM_SETTINGS_DEFAULTS.joinFormWelcomeText;
+    }
+  }
 
   const batch = writeBatch(db);
   const now = serverTimestamp();
   payload.updatedAt = now;
 
   batch.update(doc(db, 'system', 'settings'), payload);
+  batch.set(doc(db, 'system', 'publicProfile'), {
+    gymName,
+    gymNameEn,
+    phone,
+    address,
+    workingHours,
+    joinFormEnabled: effectiveJoinEnabled,
+    joinFormWelcomeText: effectiveJoinWelcome,
+    updatedAt: now,
+  });
 
   batch.set(doc(collection(db, 'auditLogs')), {
     actorUid: adminProfile.uid,

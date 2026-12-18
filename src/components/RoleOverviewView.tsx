@@ -14,6 +14,7 @@ import {
   Ticket,
   Trophy,
   UserCheck,
+  UserPlus,
   Users,
   Video,
   Wallet,
@@ -32,6 +33,7 @@ export type Phase1Tab =
   | 'overview'
   | 'attendance'
   | 'members'
+  | 'joinRequests'
   | 'subscriptions'
   | 'schedule'
   | 'coaches'
@@ -53,6 +55,7 @@ interface RoleOverviewViewProps {
   gymName: string;
   onNavigate: (tab: Phase1Tab) => void;
   summaryVersion: number;
+  newJoinRequestsCount?: number;
 }
 
 const ROLE_MATRIX: {
@@ -87,8 +90,10 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
   gymName,
   onNavigate,
   summaryVersion,
+  newJoinRequestsCount = 0,
 }) => {
   const isAdmin = userProfile.role === 'admin';
+  const isAdminOrStaff = userProfile.role === 'admin' || userProfile.role === 'staff';
   const [summary, setSummary] = useState<AccountsSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(isAdmin);
 
@@ -168,8 +173,21 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
             <CalendarDays className="w-4 h-4" />
             <span>الجدول الأسبوعي</span>
           </button>
-          {(userProfile.role === 'admin' || userProfile.role === 'staff') && (
+          {isAdminOrStaff && (
             <>
+              <button
+                type="button"
+                onClick={() => onNavigate('joinRequests')}
+                className="min-h-[44px] px-4 rounded-lg border border-[#C9A84C]/50 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4 text-[#C9A84C]" />
+                <span>طلبات الانضمام</span>
+                {newJoinRequestsCount > 0 && (
+                  <span className="rounded-md bg-[#A52A2A] px-1.5 py-0.5 text-[11px] font-black text-white tabular-nums">
+                    {newJoinRequestsCount}
+                  </span>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => onNavigate('coaches')}
@@ -259,6 +277,47 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
 
       {/* Targeted Announcements Banner */}
       <AnnouncementsBanner currentUser={userProfile} onNavigate={onNavigate} />
+
+      {/* Admin & Staff Unread Public Join Requests Counter Card */}
+      {isAdminOrStaff && (
+        <section className="rounded-xl border border-[#C9A84C]/35 bg-gradient-to-l from-[#141417] to-[#0b0b0d] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl border border-[#C9A84C]/40 bg-[#C9A84C]/10 flex items-center justify-center shrink-0">
+              <UserPlus className="w-5 h-5 text-[#C9A84C]" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm sm:text-base font-extrabold text-white">
+                  طلبات الانضمام الجديدة (غير المقروءة)
+                </h2>
+                <span
+                  className={`rounded-md px-2 py-0.5 text-xs font-black tabular-nums ${
+                    newJoinRequestsCount > 0
+                      ? 'bg-[#A52A2A] text-white'
+                      : 'bg-zinc-900 text-zinc-400'
+                  }`}
+                >
+                  {newJoinRequestsCount}
+                </span>
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                {newJoinRequestsCount > 0
+                  ? `يوجد ${newJoinRequestsCount} طلب انضمام جديد بانتظار المراجعة والتواصل عبر الاستقبال.`
+                  : 'لا توجد طلبات انضمام جديدة بانتظار المراجعة حالياً.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('joinRequests')}
+            className="w-full sm:w-auto min-h-[44px] px-5 rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] transition-colors inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+          >
+            <span>فتح طلبات الانضمام</span>
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+        </section>
+      )}
 
       {/* Live Gym Crowd Occupancy Widget */}
       <GymCrowdCard currentUser={userProfile} compact />
