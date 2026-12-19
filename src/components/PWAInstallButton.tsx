@@ -19,12 +19,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
       <button
         type="button"
         onClick={() => void install()}
+        aria-label="تثبيت التطبيق"
         className={`inline-flex items-center justify-center gap-2 rounded-lg border border-[#C9A84C]/50 bg-[#C9A84C]/10 text-[#C9A84C] hover:bg-[#C9A84C] hover:text-black font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-          compact ? 'min-h-[40px] px-2.5 min-[360px]:px-3 text-xs' : 'min-h-[44px] px-4 text-sm'
+          compact ? 'min-h-[40px] min-w-[40px] px-2.5 sm:px-3 text-xs' : 'min-h-[44px] px-4 text-sm'
         }`}
       >
         <Download className="w-4 h-4 shrink-0" />
-        <span className="hidden min-[360px]:inline">تثبيت التطبيق</span>
+        <span className={compact ? 'hidden sm:inline' : 'hidden min-[360px]:inline'}>تثبيت التطبيق</span>
       </button>
     );
   }
@@ -35,12 +36,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
+          aria-label="تثبيت التطبيق"
           className={`inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-200 hover:border-[#C9A84C]/60 hover:text-[#C9A84C] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-            compact ? 'min-h-[40px] px-2.5 min-[360px]:px-3 text-xs' : 'min-h-[44px] px-4 text-sm'
+            compact ? 'min-h-[40px] min-w-[40px] px-2.5 sm:px-3 text-xs' : 'min-h-[44px] px-4 text-sm'
           }`}
         >
           <Share className="w-4 h-4 shrink-0" />
-          <span className="hidden min-[360px]:inline">تثبيت</span>
+          <span className={compact ? 'hidden sm:inline' : 'hidden min-[360px]:inline'}>تثبيت</span>
         </button>
 
         {showIOSGuide && (

@@ -4,8 +4,10 @@ import brandLogoSvg from '../assets/images/brand-logo.svg';
 
 interface BrandLogoProps {
   size?: 'sm' | 'md' | 'lg';
-  /** If true, hides the text wordmark below 360px and renders only the icon crest */
+  /** If true, hides the text wordmark below `wordmarkFrom` breakpoint and renders only the icon crest */
   responsiveCompact?: boolean;
+  /** Minimum viewport width to show the wordmark when `responsiveCompact` is true */
+  wordmarkFrom?: '360' | '400' | 'sm';
   /** Render the full square emblem artwork (e.g., splash/login hero) */
   fullEmblem?: boolean;
 }
@@ -13,6 +15,7 @@ interface BrandLogoProps {
 export const BrandLogo: React.FC<BrandLogoProps> = ({
   size = 'md',
   responsiveCompact = true,
+  wordmarkFrom = '360',
   fullEmblem = false,
 }) => {
   if (fullEmblem) {
@@ -33,6 +36,13 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
 
   const iconDims =
     size === 'sm' ? 'w-9 h-9' : size === 'lg' ? 'w-14 h-14' : 'w-10 h-10';
+  const wordmarkVisibility = !responsiveCompact
+    ? 'inline'
+    : wordmarkFrom === 'sm'
+      ? 'hidden sm:inline'
+      : wordmarkFrom === '400'
+        ? 'hidden min-[400px]:inline'
+        : 'hidden min-[360px]:inline';
 
   return (
     <div className="inline-flex items-center gap-2.5 shrink-0 min-w-0">
@@ -54,9 +64,9 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
 
       <span
         dir="ltr"
-        className={`font-extrabold tracking-wide whitespace-nowrap shrink-0 ${
-          responsiveCompact ? 'hidden min-[360px]:inline' : 'inline'
-        } ${size === 'lg' ? 'text-xl' : size === 'sm' ? 'text-sm' : 'text-base'}`}
+        className={`font-extrabold tracking-wide whitespace-nowrap shrink-0 ${wordmarkVisibility} ${
+          size === 'lg' ? 'text-xl' : size === 'sm' ? 'text-sm' : 'text-base'
+        }`}
       >
         <span className="text-white">LIFE</span>{' '}
         <span className="text-[#A52A2A]">STYLE</span>{' '}

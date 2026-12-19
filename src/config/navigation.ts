@@ -396,7 +396,18 @@ const ROUTE_ID_BY_PATH = new Map<string, AppRouteId>(
 
 const LAST_ROUTE_PREFIX = 'lsg:lastRoute:';
 const SIDEBAR_COLLAPSED_KEY = 'lsg:sidebarCollapsed';
+const SIDEBAR_COLLAPSED_MODE_PREFIX = 'lsg:sidebarCollapsed:';
 const NAV_GROUPS_PREFIX = 'lsg:navGroups:';
+
+export type SidebarViewportMode = 'short' | 'tablet' | 'desktop';
+
+export function getSidebarViewportMode(): SidebarViewportMode {
+  if (typeof window === 'undefined') return 'desktop';
+  if (window.matchMedia('(max-height: 499px)').matches) {
+    return 'short';
+  }
+  return window.matchMedia('(min-width: 1024px)').matches ? 'desktop' : 'tablet';
+}
 
 function isFeatureEnabled(
   route: NavRouteConfig,
@@ -597,10 +608,104 @@ export function loadLastVisitedRoute(uid: string): AppRouteId | null {
   }
 }
 
-export function loadSidebarCollapsed(): boolean | null {
+export interface PhoneNavParityReport {
+  role: UserRole;
+  allowedRouteIds: AppRouteId[];
+  reachableViaBottomOrMore: AppRouteId[];
+  reachableViaDrawer: AppRouteId[];
+  unreachableRouteIds: AppRouteId[];
+  missingFromMoreForMoreRoles: AppRouteId[];
+}
+
+export function getPhoneNavParityReport(
+  role: UserRole,
+  flags?: NavFeatureFlags,
+  user?: UserAccount | null
+): PhoneNavParityReport {
+  const allowedRouteIds = getVisibleNavRoutes(role, flags, user).map((r) => r.id);
+
+  const bottomItems = getMobileBottomBarItems(role, flags, user).map((r) => r.id);
+  const bottomSet = new Set(bottomItems);
+  const hasMoreTab = bottomSet.has('more');
+  const moreIds = hasMoreTab ? getMoreMenuRouteIds(role, flags, user) : [];
+
+  const reachableViaBottomOrMoreSet = new Set<AppRouteId>(
+    bottomItems.filter((id) => id !== 'more')
+  );
+  for (const id of moreIds) {
+    reachableViaBottomOrMoreSet.add(id);
+  }
+
+  const drawerPrimaryIds = getSidebarPrimaryRoutes(role, flags, user).map((r) => r.id);
+  const drawerGroupIds = getGroupedNavSections(
+    role,
+    flags,
+    { excludePrimary: true },
+    user
+  ).flatMap((section) => section.items.map((item) => item.id));
+  const reachableViaDrawerSet = new Set<AppRouteId>([
+    ...drawerPrimaryIds,
+    ...drawerGroupIds,
+  ]);
+  if (isRouteAllowed('profile', role, flags, user)) {
+    reachableViaDrawerSet.add('profile');
+  }
+
+  const unreachableRouteIds = allowedRouteIds.filter(
+    (id) => !reachableViaBottomOrMoreSet.has(id) && !reachableViaDrawerSet.has(id)
+  );
+
+  const moreSet = new Set(moreIds);
+  const missingFromMoreForMoreRoles = hasMoreTab
+    ? allowedRouteIds.filter(
+        (id) => !bottomSet.has(id) && id !== 'profile' && !moreSet.has(id)
+      )
+    : [];
+
+  return {
+    role,
+    allowedRouteIds,
+    reachableViaBottomOrMore: Array.from(reachableViaBottomOrMoreSet),
+    reachableViaDrawer: Array.from(reachableViaDrawerSet),
+    unreachableRouteIds,
+    missingFromMoreForMoreRoles,
+  };
+}
+
+export function assertPhoneNavParity(
+  role: UserRole,
+  flags?: NavFeatureFlags,
+  user?: UserAccount | null
+): boolean {
+  const report = getPhoneNavParityReport(role, flags, user);
+  const hasIssue =
+    report.unreachableRouteIds.length > 0 ||
+    report.missingFromMoreForMoreRoles.length > 0;
+
+  if (hasIssue && typeof console !== 'undefined') {
+    if (report.unreachableRouteIds.length > 0) {
+      console.error(
+        `[NavParity] Unreachable phone routes for role "${role}":`,
+        report.unreachableRouteIds
+      );
+    }
+    if (report.missingFromMoreForMoreRoles.length > 0) {
+      console.error(
+        `[NavParity] Routes missing from "المزيد" menu for role "${role}":`,
+        report.missingFromMoreForMoreRoles
+      );
+    }
+  }
+  return !hasIssue;
+}
+
+export function loadSidebarCollapsed(mode?: SidebarViewportMode): boolean | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+    const key = mode
+      ? `${SIDEBAR_COLLAPSED_MODE_PREFIX}${mode}`
+      : SIDEBAR_COLLAPSED_KEY;
+    const raw = window.localStorage.getItem(key);
     if (raw === '1') return true;
     if (raw === '0') return false;
     return null;
@@ -609,10 +714,16 @@ export function loadSidebarCollapsed(): boolean | null {
   }
 }
 
-export function saveSidebarCollapsed(collapsed: boolean): void {
+export function saveSidebarCollapsed(
+  collapsed: boolean,
+  mode?: SidebarViewportMode
+): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0');
+    const key = mode
+      ? `${SIDEBAR_COLLAPSED_MODE_PREFIX}${mode}`
+      : SIDEBAR_COLLAPSED_KEY;
+    window.localStorage.setItem(key, collapsed ? '1' : '0');
   } catch {
     // ignore storage quota errors
   }

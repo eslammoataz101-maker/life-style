@@ -11,10 +11,12 @@ import {
   type NavFeatureFlags,
   type NavGroupId,
   type NavRouteConfig,
+  type SidebarViewportMode,
   getBadgeCountForRoute,
   getGroupedNavSections,
   getRouteLabel,
   getSidebarPrimaryRoutes,
+  getSidebarViewportMode,
   loadExpandedNavGroups,
   loadSidebarCollapsed,
   saveExpandedNavGroups,
@@ -37,23 +39,38 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   featureFlags,
   onNavigate,
 }) => {
-  const [userChoice, setUserChoice] = useState<boolean | null>(() => loadSidebarCollapsed());
-  const [isDesktopLg, setIsDesktopLg] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  const [viewportMode, setViewportMode] = useState<SidebarViewportMode>(() =>
+    getSidebarViewportMode()
   );
+  const [choicesByMode, setChoicesByMode] = useState<
+    Record<SidebarViewportMode, boolean | null>
+  >(() => ({
+    short: loadSidebarCollapsed('short'),
+    tablet: loadSidebarCollapsed('tablet'),
+    desktop: loadSidebarCollapsed('desktop'),
+  }));
   const [expandedGroups, setExpandedGroups] = useState<
     Partial<Record<NavGroupId, boolean>>
   >(() => loadExpandedNavGroups(userProfile.uid) ?? {});
 
-  const collapsed = userChoice !== null ? userChoice : !isDesktopLg;
+  // Default collapsed on short landscape phones (<500px height) and tablets (md..lg).
+  // Expanded by default on desktop (lg+ and height >= 500px).
+  const defaultCollapsed = viewportMode !== 'desktop';
+  const userChoice = choicesByMode[viewportMode];
+  const collapsed = userChoice !== null ? userChoice : defaultCollapsed;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(min-width: 1024px)');
-    const handleChange = (e: MediaQueryListEvent) => setIsDesktopLg(e.matches);
-    setIsDesktopLg(mq.matches);
-    mq.addEventListener('change', handleChange);
-    return () => mq.removeEventListener('change', handleChange);
+    const mqLg = window.matchMedia('(min-width: 1024px)');
+    const mqShort = window.matchMedia('(max-height: 499px)');
+    const syncMode = () => setViewportMode(getSidebarViewportMode());
+    syncMode();
+    mqLg.addEventListener('change', syncMode);
+    mqShort.addEventListener('change', syncMode);
+    return () => {
+      mqLg.removeEventListener('change', syncMode);
+      mqShort.removeEventListener('change', syncMode);
+    };
   }, []);
 
   const primaryRoutes = useMemo(
@@ -81,8 +98,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
 
   const toggleCollapsed = () => {
     const next = !collapsed;
-    setUserChoice(next);
-    saveSidebarCollapsed(next);
+    setChoicesByMode((prev) => ({ ...prev, [viewportMode]: next }));
+    saveSidebarCollapsed(next, viewportMode);
   };
 
   const isGroupOpen = (groupId: NavGroupId): boolean => {
@@ -158,14 +175,15 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   };
 
   return (
-    <aside
-      className={`hidden md:flex md:flex-col shrink-0 border-l border-zinc-800/80 bg-[#070709] sticky top-0 h-dvh pt-safe pb-safe transition-[width] duration-200 ease-out ${
-        collapsed ? 'w-16' : 'w-60 xl:w-64'
-      }`}
-    >
+    <aside className="hidden md:flex shrink-0 border-l border-zinc-800/80 bg-[#070709] sticky top-0 h-dvh pt-safe pb-safe pr-safe">
+      <div
+        className={`flex flex-col h-full transition-[width] duration-200 ease-out ${
+          collapsed ? 'w-16' : 'w-60 xl:w-64'
+        }`}
+      >
       {/* Brand + Collapse Toggle */}
       <div
-        className={`h-16 border-b border-zinc-800/70 flex items-center shrink-0 ${
+        className={`h-16 [@media(max-height:499px)]:h-12 border-b border-zinc-800/70 flex items-center shrink-0 ${
           collapsed ? 'justify-center px-1.5' : 'justify-between px-4 gap-2'
         }`}
       >
@@ -179,7 +197,8 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           onClick={toggleCollapsed}
           title={collapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
           aria-label={collapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
-          className="h-10 w-10 shrink-0 rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+          aria-expanded={!collapsed}
+          className="h-10 w-10 [@media(max-height:499px)]:h-9 [@media(max-height:499px)]:w-9 shrink-0 rounded-lg text-zinc-400 hover:bg-zinc-900 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
         >
           {collapsed ? (
             <PanelRightOpen className="w-[18px] h-[18px]" />
@@ -249,6 +268,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
           );
         })}
       </nav>
+      </div>
     </aside>
   );
 };

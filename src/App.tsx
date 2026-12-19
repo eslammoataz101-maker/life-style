@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Bell, RotateCcw, Search } from 'lucide-react';
+import { AlertCircle, Bell, Menu, RotateCcw, Search } from 'lucide-react';
 import {
   FirstRunSetupScreen,
   ForcedPasswordChangeScreen,
@@ -11,12 +11,14 @@ import { DesktopSiteBanner } from './components/DesktopSiteBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GlobalSearchSheet } from './components/GlobalSearchSheet';
 import { HeaderAvatarMenu } from './components/HeaderAvatarMenu';
+import { MobileNavDrawer } from './components/MobileNavDrawer';
 import { OfflineBanner } from './components/OfflineBanner';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SidebarNav } from './components/SidebarNav';
 import {
   type AppRouteId,
   type NavBadges,
+  assertPhoneNavParity,
   getRouteConfig,
   getRouteHash,
   getRouteLabel,
@@ -132,8 +134,23 @@ const WorkspaceShell: React.FC = () => {
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [newJoinRequestsCount, setNewJoinRequestsCount] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [pendingMemberId, setPendingMemberId] = useState<string | null>(null);
   const hydratedUidRef = useRef<string | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+
+  // Dev-time reachability check: log an error if any allowed route cannot be reached on phones
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    (['admin', 'staff', 'coach', 'trainee'] as const).forEach((role) => {
+      assertPhoneNavParity(role);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!import.meta.env.DEV || !userProfile) return;
+    assertPhoneNavParity(userProfile.role, undefined, userProfile);
+  }, [userProfile]);
 
   const badges: NavBadges = useMemo(
     () => ({
@@ -344,12 +361,23 @@ const WorkspaceShell: React.FC = () => {
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Clean Top Header with Global Search, Notifications Bell, and Avatar Menu */}
-        <header className="sticky top-0 z-30 pt-safe px-safe border-b border-zinc-800/80 bg-black/90 backdrop-blur-md">
-          <div className="h-14 md:h-16 px-3 min-[360px]:px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5 max-w-[1600px] mx-auto w-full">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="md:hidden">
-                <BrandLogo size="sm" responsiveCompact />
+        {/* Clean Top Header with Mobile Drawer Trigger, Global Search, Notifications Bell, and Avatar Menu */}
+        <header className="sticky top-0 z-30 pt-safe pl-safe max-md:pr-safe border-b border-zinc-800/80 bg-black/90 backdrop-blur-md">
+          <div className="h-14 md:h-16 [@media(max-height:499px)]:h-12 px-2.5 min-[360px]:px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 max-w-[1600px] mx-auto w-full">
+            <div className="flex items-center gap-1.5 min-[360px]:gap-2 min-w-0">
+              <button
+                ref={menuBtnRef}
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                aria-label="فتح القائمة"
+                aria-expanded={menuOpen}
+                aria-haspopup="dialog"
+                className="md:hidden h-11 w-11 -mr-1 shrink-0 flex items-center justify-center rounded-lg border border-zinc-800/80 bg-[#0b0b0d] text-zinc-200 hover:border-zinc-700 hover:text-white active:bg-zinc-900 transition-colors cursor-pointer"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="md:hidden min-w-0">
+                <BrandLogo size="sm" responsiveCompact wordmarkFrom="400" />
               </div>
               <span className="hidden md:inline text-sm font-bold text-zinc-100 truncate">
                 {currentPageTitle}
@@ -412,8 +440,9 @@ const WorkspaceShell: React.FC = () => {
           </div>
         </header>
 
-        {/* Active View Content */}
-        <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 min-[360px]:px-4 sm:px-6 lg:px-8 py-4 sm:py-6 bottom-nav-offset md:pb-10 px-safe min-w-0">
+        {/* Active View Content (outer container owns safe-area insets so inner px-* never overrides them) */}
+        <main className="flex-1 w-full bottom-nav-offset md:pb-10 pl-safe max-md:pr-safe min-w-0">
+          <div className="max-w-[1600px] mx-auto w-full px-3 min-[360px]:px-4 sm:px-6 lg:px-8 py-4 sm:py-6 [@media(max-height:499px)]:py-3 min-w-0">
           <div key={safeTab} className="lsg-page-enter">
             <Suspense fallback={<ViewLoadingFallback />}>
               {safeTab === 'overview' &&
@@ -537,8 +566,21 @@ const WorkspaceShell: React.FC = () => {
               {safeTab === 'profile' && <ProfileView userProfile={userProfile} />}
             </Suspense>
           </div>
+          </div>
         </main>
       </div>
+
+      {/* Mobile (< md) Right-side RTL Slide-in Drawer */}
+      <MobileNavDrawer
+        open={menuOpen}
+        userProfile={userProfile}
+        activeTab={safeTab}
+        badges={badges}
+        returnFocusRef={menuBtnRef}
+        onClose={() => setMenuOpen(false)}
+        onNavigate={navigateTo}
+        onLogout={() => void logout()}
+      />
 
       {/* Mobile (< md) Equal-Width Bottom Navigation */}
       <BottomNav
