@@ -20,7 +20,7 @@ import {
   updateGymClass,
 } from '../services/scheduleService';
 import { listSportsForSelection } from '../services/sportsService';
-import type { UserAccount } from '../types/auth';
+import { getCoachIdForUser, type UserAccount } from '../types/auth';
 import {
   CLASS_VALIDATION_LIMITS,
   WEEKDAY_OPTIONS,
@@ -110,9 +110,10 @@ export const ClassModal: React.FC<ClassModalProps> = ({
           });
         });
         coachUsers.forEach((cu) => {
-          if (!coachMap.has(cu.uid)) {
-            coachMap.set(cu.uid, {
-              id: cu.uid,
+          const coachEntityId = getCoachIdForUser(cu);
+          if (!coachMap.has(coachEntityId)) {
+            coachMap.set(coachEntityId, {
+              id: coachEntityId,
               fullName: cu.fullName,
               sportIds: [],
             });

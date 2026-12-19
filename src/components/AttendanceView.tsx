@@ -29,6 +29,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getCoachIdForUser,
+  getMemberIdForUser,
   resolveSystemSettings,
   type SystemSettings,
   type UserAccount,
@@ -361,7 +363,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
           ? listAttendanceCorrections(currentUser, { maxItems: 120 }).catch(() => [])
           : Promise.resolve([]),
         isAdminOrStaff ? listOpenVisits(currentUser).catch(() => []) : Promise.resolve([]),
-        needsOwnOpenVisit ? getOpenVisitForMember(currentUser.uid) : Promise.resolve(null),
+        needsOwnOpenVisit
+          ? getOpenVisitForMember(isTrainee ? getMemberIdForUser(currentUser) : currentUser.uid)
+          : Promise.resolve(null),
       ]);
       setRecords(res.items);
       if (isShiftRole) {
@@ -715,7 +719,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     setError(null);
     try {
       const { queuedOffline } = await confirmAttendanceDeliveredClass(currentUser, {
-        coachId: currentUser.uid,
+        coachId: getCoachIdForUser(currentUser),
         coachName: currentUser.fullName || currentUser.username,
         gymClass: item.gymClass,
         sessionDate: item.sessionDate,
@@ -1004,10 +1008,14 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
 
   const historyDisplayRecords = useMemo(() => {
     if (!isCoach) return records;
+    const ownCoachId = getCoachIdForUser(currentUser);
     return records.filter(
-      (r) => (r.subjectRole || 'trainee') === 'trainee' && r.memberId !== currentUser.uid
+      (r) =>
+        (r.subjectRole || 'trainee') === 'trainee' &&
+        r.memberId !== currentUser.uid &&
+        r.memberId !== ownCoachId
     );
-  }, [isCoach, records, currentUser.uid]);
+  }, [isCoach, records, currentUser]);
 
   const myShiftStreak = useMemo(
     () => (isShiftRole ? computeAttendanceStreak(myShiftRecords) : null),

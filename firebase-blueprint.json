@@ -92,11 +92,15 @@
         "fullNameLower": { "type": "string", "minLength": 0, "maxLength": 120 },
         "role": { "type": "string", "enum": ["admin", "staff", "coach", "trainee"] },
         "active": { "type": "boolean" },
-        "authEmail": { "type": "string", "minLength": 25, "maxLength": 80, "pattern": "^acc_[a-f0-9]{16}@auth\\.lifestylegym\\.eg$" },
+        "authEmail": { "type": "string", "minLength": 5, "maxLength": 150 },
         "recoveryEmail": { "type": "string", "minLength": 0, "maxLength": 150 },
         "photoUrl": { "type": "string", "minLength": 0, "maxLength": 45050 },
         "assignedCoachId": { "type": "string", "minLength": 0, "maxLength": 128 },
         "mustChangePassword": { "type": "boolean" },
+        "passwordChangedAt": { "type": ["string", "null"], "format": "date-time" },
+        "memberId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "coachId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "replacedByUid": { "type": "string", "minLength": 0, "maxLength": 128 },
         "leaderboardOptIn": { "type": "boolean" },
         "notes": { "type": "string", "minLength": 0, "maxLength": 500 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -112,7 +116,7 @@
     },
     "LoginIndexEntry": {
       "title": "LoginIndexEntry",
-      "description": "SHA-256 hashed username or phone lookup mapping strictly to an opaque internal Firebase Auth email.",
+      "description": "SHA-256 hashed username or phone lookup mapping strictly to an opaque internal Firebase Auth email or the masked email-login sentinel (never stores personal emails).",
       "type": "object",
       "properties": {
         "authEmail": { "type": "string", "minLength": 25, "maxLength": 80, "pattern": "^acc_[a-f0-9]{16}@auth\\.lifestylegym\\.eg$" },
@@ -161,7 +165,7 @@
             "POINTS_SETTINGS_UPDATED", "POINTS_ADJUSTED", "POINTS_SUMMARIES_REBUILT",
             "REWARD_CREATED", "REWARD_UPDATED", "REWARD_ARCHIVED",
             "REWARD_REQUESTED", "REWARD_APPROVED", "REWARD_REJECTED",
-            "VOUCHER_REDEEMED"
+            "VOUCHER_REDEEMED", "LOGIN_REISSUED"
           ]
         },
         "targetUid": { "type": "string", "minLength": 0, "maxLength": 128 },
@@ -280,7 +284,7 @@
     },
     "MemberProfile": {
       "title": "MemberProfile",
-      "description": "Gym member profile linked to a trainee account UID with goal, emergency contact, health notes, and cached subscription summary.",
+      "description": "Gym member profile keyed by permanent memberId and linked to active trainee account userUid (updatable only by Admin on login reissue).",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -434,7 +438,7 @@
     },
     "CoachProfile": {
       "title": "CoachProfile",
-      "description": "Operational coach profile readable by Admin, Staff, Coaches, and active members (no salary data).",
+      "description": "Operational coach profile keyed by permanent coachId and linked to active coach account userUid (no salary data).",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },

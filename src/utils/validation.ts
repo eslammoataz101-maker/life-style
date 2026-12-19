@@ -90,6 +90,12 @@ export function isValidEmail(email: string): boolean {
   return clean.length >= 5 && clean.length <= VALIDATION_LIMITS.emailMax && VALIDATION_LIMITS.emailRegex.test(clean);
 }
 
+/**
+ * Non-PII sentinel stored in public /loginIndex when an account authenticates directly via its real email.
+ * Keeps phone/username uniqueness intact without exposing personal emails in /loginIndex.
+ */
+export const EMAIL_LOGIN_SENTINEL_AUTH_EMAIL = 'acc_0000000000000000@auth.lifestylegym.eg' as const;
+
 export function isInternalAuthEmail(email: string): boolean {
   return /^acc_[a-f0-9]{16}@auth\.lifestylegym\.eg$/i.test(email.trim());
 }

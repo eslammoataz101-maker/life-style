@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import type { UserAccount } from '../types/auth';
+import { getMemberIdForUser, type UserAccount } from '../types/auth';
 import {
   POINTS_LEVEL_LABELS_AR,
   POINTS_VALIDATION_LIMITS,
@@ -175,6 +175,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ currentUser }) => 
     setError(null);
     setIsFallbackPreview(false);
     try {
+      const myMemberId = getMemberIdForUser(currentUser);
       const [
         monthsList,
         monthlyRes,
@@ -193,12 +194,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ currentUser }) => 
           items: [],
           fromCache: false,
         })),
-        getDoc(doc(db, 'members', currentUser.uid)).catch(() => null),
-        getMemberPointsSummary(currentUser, currentUser.uid).catch(() => ({
+        getDoc(doc(db, 'members', myMemberId)).catch(() => null),
+        getMemberPointsSummary(currentUser, myMemberId).catch(() => ({
           summary: null,
           fromCache: false,
         })),
-        getOwnLeaderboardEntry(currentUser.uid),
+        getOwnLeaderboardEntry(myMemberId),
       ]);
 
       setAvailableMonths(monthsList);
@@ -208,7 +209,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ currentUser }) => 
       const resolvedGoal = clampMonthlyGoalVisits(ownEntry?.monthlyGoalVisits);
       setMonthlyGoalVisits(resolvedGoal);
 
-      const ownAttendance = attRes.items.filter((r) => r.memberId === currentUser.uid);
+      const ownAttendance = attRes.items.filter((r) => r.memberId === myMemberId);
       const streak = computeAttendanceStreak(ownAttendance);
       const memberAttendanceCount =
         memberSnap && memberSnap.exists()
@@ -427,10 +428,12 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ currentUser }) => 
 
   const earnedBadgesCount = useMemo(() => badges.filter((b) => b.earned).length, [badges]);
 
+  const myMemberId = getMemberIdForUser(currentUser);
+
   // Active board rows (excluding self immediately if opted out!)
   const activeRows: NormalizedDisplayRow[] = useMemo(() => {
     const excludeSelfIfOptedOut = <T extends { memberId: string }>(arr: T[]): T[] =>
-      optedIn ? arr : arr.filter((item) => item.memberId !== currentUser.uid);
+      optedIn ? arr : arr.filter((item) => item.memberId !== myMemberId);
 
     if (boardType === 'hallOfFame') {
       const leaders = excludeSelfIfOptedOut(hallOfFame?.leaders ?? []);
@@ -487,7 +490,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ currentUser }) => 
       secondaryText: `الهدف الشهري: ${item.secondaryValue} زيارة`,
       rawValue: item.value,
     }));
-  }, [boardType, currentUser.uid, hallOfFame, monthlySummary, optedIn]);
+  }, [boardType, myMemberId, hallOfFame, monthlySummary, optedIn]);
 
   // Member's own personal stats & rank (always visible to themselves)
   const myMonthlyPoints =
@@ -500,9 +503,9 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ currentUser }) => 
   );
 
   const myRank = useMemo(() => {
-    const idx = activeRows.findIndex((r) => r.memberId === currentUser.uid);
+    const idx = activeRows.findIndex((r) => r.memberId === myMemberId);
     return idx >= 0 ? idx + 1 : null;
-  }, [activeRows, currentUser.uid]);
+  }, [activeRows, myMemberId]);
 
   const myBoardMetric = useMemo(() => {
     if (boardType === 'mostPoints') {
@@ -879,7 +882,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ currentUser }) => 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {topThree.map((entry, idx) => {
                   const rank = idx + 1;
-                  const isMe = entry.memberId === currentUser.uid;
+                  const isMe = entry.memberId === myMemberId;
                   const lvlStyle = getLevelVisualStyle(entry.level);
                   const accent =
                     rank === 1
@@ -958,7 +961,7 @@ export const CommunityView: React.FC<CommunityViewProps> = ({ currentUser }) => 
                 <div className="rounded-xl border border-zinc-900 bg-[#0b0b0d] divide-y divide-zinc-900">
                   {restRows.map((entry, idx) => {
                     const rank = idx + 4;
-                    const isMe = entry.memberId === currentUser.uid;
+                    const isMe = entry.memberId === myMemberId;
                     const lvlStyle = getLevelVisualStyle(entry.level);
                     return (
                       <div

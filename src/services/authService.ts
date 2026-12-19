@@ -5,6 +5,7 @@ import {
   getAuth,
   inMemoryPersistence,
   reauthenticateWithCredential,
+  sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
   signOut,
@@ -28,6 +29,8 @@ import {
 } from 'firebase/firestore';
 import { auth, db, firebaseConfig, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  getCoachIdForUser,
+  getMemberIdForUser,
   SYSTEM_SETTINGS_DEFAULTS,
   type AccountsSummary,
   type AuditAction,
@@ -37,9 +40,11 @@ import {
   type UserRole,
 } from '../types/auth';
 import {
+  EMAIL_LOGIN_SENTINEL_AUTH_EMAIL,
   generateInternalAuthEmail,
   hashPhoneLookup,
   hashUsernameLookup,
+  isInternalAuthEmail,
   isValidEgyptianPhone,
   isValidEmail,
   isValidUsername,
@@ -49,12 +54,6 @@ import {
   toWesternDigits,
   VALIDATION_LIMITS,
 } from '../utils/validation';
-
-const FUNCTIONS_BASE_URL = (import.meta.env.VITE_FUNCTIONS_BASE_URL || '').trim().replace(/\/+$/, '');
-
-export function hasCloudFunctionsConfigured(): boolean {
-  return FUNCTIONS_BASE_URL.startsWith('https://');
-}
 
 function summaryFieldForRole(role: UserRole): keyof Pick<
   AccountsSummary,
@@ -146,8 +145,10 @@ export async function bootstrapFirstAdmin(input: FirstAdminSetupInput): Promise<
     throw new Error('تم تهيئة النظام بالفعل من قبل. يرجى تسجيل الدخول بحسابك.');
   }
 
-  // SECURITY: Always use an opaque non-PII authEmail. Never expose recoveryEmail in loginIndex.
-  const authEmail = generateInternalAuthEmail();
+  // If a real email is provided, register it in Firebase Auth for native sendPasswordResetEmail,
+  // while keeping public /loginIndex strictly non-PII with an opaque sentinel.
+  const authEmail = recoveryEmail ? recoveryEmail : generateInternalAuthEmail();
+  const loginIndexAuthEmail = recoveryEmail ? EMAIL_LOGIN_SENTINEL_AUTH_EMAIL : authEmail;
   const cred = await createUserWithEmailAndPassword(auth, authEmail, input.password);
   const uid = cred.user.uid;
 
@@ -220,13 +221,13 @@ export async function bootstrapFirstAdmin(input: FirstAdminSetupInput): Promise<
   });
 
   batch.set(doc(db, 'loginIndex', uHash), {
-    authEmail,
+    authEmail: loginIndexAuthEmail,
     lookupType: 'username',
     updatedAt: now,
   });
 
   batch.set(doc(db, 'loginIndex', pHash), {
-    authEmail,
+    authEmail: loginIndexAuthEmail,
     lookupType: 'phone',
     updatedAt: now,
   });
@@ -262,34 +263,48 @@ export async function bootstrapFirstAdmin(input: FirstAdminSetupInput): Promise<
 }
 
 /**
- * Logs in a user by Username or Egyptian Phone + Password.
- * Resolves via SHA-256 hashed /loginIndex/{hash} -> strictly opaque internal authEmail (zero PII).
+ * Logs in a user by Email, Username, or Egyptian Phone + Password.
+ * - Real email logins authenticate directly via Firebase Auth without touching /loginIndex.
+ * - Username/phone logins resolve via SHA-256 hashed /loginIndex/{hash} -> opaque authEmail (zero PII).
  */
 export async function loginWithIdentifier(identifier: string, password: string): Promise<UserAccount> {
   const raw = identifier.trim();
   if (!raw || !password) {
-    throw new Error('يرجى إدخال اسم المستخدم أو رقم الهاتف وكلمة المرور.');
+    throw new Error('يرجى إدخال اسم المستخدم أو رقم الهاتف أو البريد الإلكتروني وكلمة المرور.');
   }
-
-  const normalizedPhone = normalizeEgyptianPhone(raw);
-  const isPhone = isValidEgyptianPhone(normalizedPhone);
-  const lookupHash = isPhone
-    ? await hashPhoneLookup(normalizedPhone)
-    : await hashUsernameLookup(raw);
 
   let resolvedAuthEmail = '';
-  const path = `loginIndex/${lookupHash}`;
-  try {
-    const snap = await getDoc(doc(db, 'loginIndex', lookupHash));
-    if (snap.exists()) {
-      resolvedAuthEmail = String(snap.data().authEmail || '');
+  if (raw.includes('@')) {
+    const cleanEmail = raw.toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      throw new Error('بيانات الدخول غير صحيحة. تأكد من البريد الإلكتروني وكلمة المرور.');
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
-  }
+    resolvedAuthEmail = cleanEmail;
+  } else {
+    const normalizedPhone = normalizeEgyptianPhone(raw);
+    const isPhone = isValidEgyptianPhone(normalizedPhone);
+    const lookupHash = isPhone
+      ? await hashPhoneLookup(normalizedPhone)
+      : await hashUsernameLookup(raw);
 
-  if (!resolvedAuthEmail) {
-    throw new Error('بيانات الدخول غير صحيحة. تأكد من اسم المستخدم أو رقم الهاتف وكلمة المرور.');
+    const path = `loginIndex/${lookupHash}`;
+    try {
+      const snap = await getDoc(doc(db, 'loginIndex', lookupHash));
+      if (snap.exists()) {
+        resolvedAuthEmail = String(snap.data().authEmail || '');
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+
+    if (!resolvedAuthEmail) {
+      throw new Error('بيانات الدخول غير صحيحة. تأكد من اسم المستخدم أو رقم الهاتف وكلمة المرور.');
+    }
+    if (resolvedAuthEmail === EMAIL_LOGIN_SENTINEL_AUTH_EMAIL) {
+      throw new Error(
+        'تعذر الدخول بهذا المعرّف. إذا كان حسابك مرتبطاً ببريد إلكتروني حقيقي، يرجى تسجيل الدخول بالبريد الإلكتروني نفسه.'
+      );
+    }
   }
 
   const cred = await signInWithEmailAndPassword(auth, resolvedAuthEmail, password);
@@ -386,8 +401,12 @@ export async function createAccountAsAdmin(
     handleFirestoreError(error, OperationType.GET, 'loginIndex');
   }
 
-  // SECURITY: Strictly opaque internal authEmail — recoveryEmail is stored privately on /users/{uid} only.
-  const authEmail = generateInternalAuthEmail();
+  // Use real recoveryEmail in Firebase Auth when provided (so sendPasswordResetEmail works natively),
+  // while NEVER placing personal emails inside public /loginIndex.
+  const authEmail = recoveryEmail ? recoveryEmail : generateInternalAuthEmail();
+  const loginIndexAuthEmail = recoveryEmail ? EMAIL_LOGIN_SENTINEL_AUTH_EMAIL : authEmail;
+  const shouldForceChange =
+    input.mustChangePassword !== undefined ? Boolean(input.mustChangePassword) : true;
 
   const secondaryAppName = `lsg-admin-creator-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
@@ -418,7 +437,7 @@ export async function createAccountAsAdmin(
     recoveryEmail,
     photoUrl: '',
     assignedCoachId,
-    mustChangePassword: Boolean(input.mustChangePassword),
+    mustChangePassword: shouldForceChange,
     leaderboardOptIn: false,
     notes,
     createdAt: now,
@@ -436,13 +455,13 @@ export async function createAccountAsAdmin(
   }
 
   batch.set(doc(db, 'loginIndex', uHash), {
-    authEmail,
+    authEmail: loginIndexAuthEmail,
     lookupType: 'username',
     updatedAt: now,
   });
 
   batch.set(doc(db, 'loginIndex', pHash), {
-    authEmail,
+    authEmail: loginIndexAuthEmail,
     lookupType: 'phone',
     updatedAt: now,
   });
@@ -558,10 +577,14 @@ export async function updateAccountAsAdmin(
 
   batch.update(doc(db, 'users', targetUser.uid), updatePayload);
 
+  const indexAuthEmail = isInternalAuthEmail(targetUser.authEmail)
+    ? targetUser.authEmail
+    : EMAIL_LOGIN_SENTINEL_AUTH_EMAIL;
+
   if (usernameChanged) {
     batch.delete(doc(db, 'loginIndex', oldUHash));
     batch.set(doc(db, 'loginIndex', newUHash), {
-      authEmail: targetUser.authEmail,
+      authEmail: indexAuthEmail,
       lookupType: 'username',
       updatedAt: now,
     });
@@ -570,7 +593,7 @@ export async function updateAccountAsAdmin(
   if (phoneChanged) {
     batch.delete(doc(db, 'loginIndex', oldPHash));
     batch.set(doc(db, 'loginIndex', newPHash), {
-      authEmail: targetUser.authEmail,
+      authEmail: indexAuthEmail,
       lookupType: 'phone',
       updatedAt: now,
     });
@@ -707,48 +730,309 @@ export async function setMustChangePasswordAsAdmin(
 }
 
 /**
- * Calls the deployed Firebase Cloud Function to directly reset another user's password
- * (requires Blaze plan + VITE_FUNCTIONS_BASE_URL configured).
+ * Sends a Firebase Auth password reset email without ever revealing whether an account exists.
  */
-export async function adminResetPasswordViaFunction(
-  targetUid: string,
-  newPassword: string
-): Promise<void> {
-  if (!hasCloudFunctionsConfigured()) {
-    throw new Error('لم يتم ربط عنوان دوال الخادم (VITE_FUNCTIONS_BASE_URL) بعد.');
+export async function requestPasswordResetByEmail(rawEmail: string): Promise<void> {
+  const cleanEmail = rawEmail.trim().toLowerCase();
+  if (!isValidEmail(cleanEmail)) {
+    throw new Error('يرجى إدخال صيغة بريد إلكتروني صحيحة.');
   }
-  const currentUser = auth.currentUser;
-  if (!currentUser) throw new Error('يرجى تسجيل الدخول أولاً.');
-  const idToken = await currentUser.getIdToken();
 
-  const res = await fetch(`${FUNCTIONS_BASE_URL}/adminResetPassword`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify({ targetUid, newPassword }),
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail);
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    // Anti-enumeration: never expose whether an account exists for this email.
+    if (code === 'auth/user-not-found') {
+      return;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Admin triggers sendPasswordResetEmail for a user with a real email registered in Firebase Auth,
+ * and records PASSWORD_RESET_SENT in immutable /auditLogs.
+ */
+export async function sendPasswordResetEmailAsAdmin(
+  adminProfile: UserAccount,
+  targetUser: UserAccount
+): Promise<void> {
+  if (adminProfile.role !== 'admin') {
+    throw new Error('هذه العملية متاحة لمدير النظام فقط.');
+  }
+  const email = (targetUser.recoveryEmail || '').trim().toLowerCase();
+  if (!email || !isValidEmail(email)) {
+    throw new Error('لا يوجد بريد إلكتروني حقيقي مسجل لهذا الحساب. استخدم "إصدار بيانات دخول جديدة" بدلاً من ذلك.');
+  }
+  if (isInternalAuthEmail(targetUser.authEmail)) {
+    throw new Error(
+      'هذا الحساب مُنشأ قديماً ببريد داخلي مشفر قبل دعم الاسترداد المباشر. استخدم "إصدار بيانات دخول جديدة" مع إدخال البريد الإلكتروني لتفعيل استلام رابط إعادة التعيين.'
+    );
+  }
+
+  await sendPasswordResetEmail(auth, targetUser.authEmail);
+
+  const batch = writeBatch(db);
+  batch.set(doc(collection(db, 'auditLogs')), {
+    actorUid: adminProfile.uid,
+    actorName: adminProfile.fullName,
+    actorRole: 'admin',
+    action: 'PASSWORD_RESET_SENT',
+    targetUid: targetUser.uid,
+    targetLabel: `${targetUser.fullName} (${targetUser.username})`,
+    details: 'قام المدير بإرسال رابط إعادة تعيين كلمة المرور إلى البريد الإلكتروني المسجل.',
+    createdAt: serverTimestamp(),
   });
 
-  const body = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) {
-    throw new Error(body.error || 'تعذر تنفيذ إعادة تعيين كلمة المرور عبر الخادم.');
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, 'auditLogs');
   }
+}
+
+export interface ReissueUserLoginInput {
+  newPassword: string;
+  newUsername?: string;
+  newRecoveryEmail?: string;
+  mustChangePassword?: boolean;
+}
+
+export interface ReissueUserLoginResult {
+  newUid: string;
+  oldUid: string;
+  linkedMemberId: string;
+  linkedCoachId: string;
+  username: string;
+}
+
+/**
+ * Spark-plan safe replacement for server Admin SDK password reset (primarily for users without a real email).
+ * Creates a brand-new Firebase Auth account via an isolated secondary app, links the new /users/{newUid} doc
+ * to the existing memberId / coachId (preserving 100% of payments, subscriptions, attendance, points, vouchers),
+ * updates /loginIndex, disables the old /users/{oldUid} account, and logs LOGIN_REISSUED in /auditLogs.
+ */
+export async function reissueUserLoginAsAdmin(
+  adminProfile: UserAccount,
+  targetUser: UserAccount,
+  input: ReissueUserLoginInput
+): Promise<ReissueUserLoginResult> {
+  if (adminProfile.role !== 'admin') {
+    throw new Error('إصدار بيانات دخول جديدة متاح لمدير النظام فقط.');
+  }
+  if (targetUser.uid === adminProfile.uid) {
+    throw new Error('لا يمكنك إعادة إصدار دخول لحسابك الحالي. يمكنك تغيير كلمة مرورك من شاشة الملف الشخصي.');
+  }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error('إصدار بيانات دخول جديدة يتطلب اتصالاً بالإنترنت.');
+  }
+
+  const newUsername = normalizeUsername(input.newUsername ?? targetUser.username);
+  const newRecoveryEmail = (input.newRecoveryEmail ?? targetUser.recoveryEmail ?? '').trim().toLowerCase();
+  const shouldForceChange =
+    input.mustChangePassword !== undefined ? Boolean(input.mustChangePassword) : true;
+
+  if (!isValidUsername(newUsername)) {
+    throw new Error('اسم المستخدم غير صالح (3-32 حرفاً إنجليزياً أو أرقاماً أو . _ - فقط).');
+  }
+  if (newRecoveryEmail && !isValidEmail(newRecoveryEmail)) {
+    throw new Error('صيغة البريد الإلكتروني غير صالحة.');
+  }
+  if (
+    input.newPassword.length < VALIDATION_LIMITS.passwordMin ||
+    input.newPassword.length > VALIDATION_LIMITS.passwordMax
+  ) {
+    throw new Error('كلمة المرور المؤقتة الجديدة يجب أن تكون بين 8 و72 حرفاً.');
+  }
+
+  const usernameChanged = newUsername !== targetUser.username;
+  const [oldUHash, newUHash, pHash] = await Promise.all([
+    hashUsernameLookup(targetUser.username),
+    hashUsernameLookup(newUsername),
+    hashPhoneLookup(targetUser.phone),
+  ]);
+
+  if (usernameChanged) {
+    const existingU = await getDoc(doc(db, 'loginIndex', newUHash));
+    if (existingU.exists()) {
+      throw new Error('اسم المستخدم الجديد مسجل بالفعل لحساب آخر.');
+    }
+  }
+
+  const linkedMemberId = targetUser.role === 'trainee' ? getMemberIdForUser(targetUser) : '';
+  const linkedCoachId = targetUser.role === 'coach' ? getCoachIdForUser(targetUser) : '';
+
+  const [memberSnap, coachSnap, adminSnap] = await Promise.all([
+    linkedMemberId ? getDoc(doc(db, 'members', linkedMemberId)) : Promise.resolve(null),
+    linkedCoachId ? getDoc(doc(db, 'coaches', linkedCoachId)) : Promise.resolve(null),
+    targetUser.role === 'admin' ? getDoc(doc(db, 'admins', targetUser.uid)) : Promise.resolve(null),
+  ]);
+
+  if (newRecoveryEmail && newRecoveryEmail === targetUser.authEmail.toLowerCase()) {
+    throw new Error(
+      'هذا البريد الإلكتروني مرتبط بالفعل بالحساب السابق في Firebase Auth. استخدم "إرسال رابط إعادة تعيين الباسورد" أو أدخل بريداً بديلاً أو اتركه فارغاً.'
+    );
+  }
+
+  const newAuthEmail = newRecoveryEmail ? newRecoveryEmail : generateInternalAuthEmail();
+  const loginIndexAuthEmail = newRecoveryEmail ? EMAIL_LOGIN_SENTINEL_AUTH_EMAIL : newAuthEmail;
+
+  const secondaryAppName = `lsg-reissue-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
+  const secondaryAuth = getAuth(secondaryApp);
+
+  let newUid = '';
+  try {
+    await setPersistence(secondaryAuth, inMemoryPersistence);
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, newAuthEmail, input.newPassword);
+    newUid = cred.user.uid;
+  } finally {
+    await signOut(secondaryAuth).catch(() => undefined);
+    await deleteApp(secondaryApp).catch(() => undefined);
+  }
+
+  const batch = writeBatch(db);
+  const now = serverTimestamp();
+
+  const newUserDoc: Record<string, unknown> = {
+    uid: newUid,
+    username: newUsername,
+    phone: targetUser.phone,
+    fullName: targetUser.fullName,
+    fullNameLower: targetUser.fullNameLower || normalizeSearchText(targetUser.fullName),
+    role: targetUser.role,
+    active: true,
+    authEmail: newAuthEmail,
+    recoveryEmail: newRecoveryEmail,
+    photoUrl: targetUser.photoUrl || '',
+    assignedCoachId: targetUser.role === 'trainee' ? targetUser.assignedCoachId || '' : '',
+    mustChangePassword: shouldForceChange,
+    leaderboardOptIn: Boolean(targetUser.leaderboardOptIn),
+    notes: targetUser.notes || '',
+    createdAt: now,
+    updatedAt: now,
+    createdBy: adminProfile.uid,
+  };
+  if (linkedMemberId) {
+    newUserDoc.memberId = linkedMemberId;
+  }
+  if (linkedCoachId) {
+    newUserDoc.coachId = linkedCoachId;
+  }
+
+  batch.set(doc(db, 'users', newUid), newUserDoc);
+
+  // Disable old /users/{oldUid} doc and trace replacement cleanly
+  batch.update(doc(db, 'users', targetUser.uid), {
+    active: false,
+    replacedByUid: newUid,
+    updatedAt: now,
+  });
+
+  if (targetUser.role === 'admin') {
+    batch.set(doc(db, 'admins', newUid), {
+      uid: newUid,
+      active: true,
+      createdAt: now,
+      createdBy: adminProfile.uid,
+    });
+    if (adminSnap?.exists()) {
+      batch.update(doc(db, 'admins', targetUser.uid), { active: false });
+    }
+  }
+
+  // Keep original /members/{memberId} ID intact — update ONLY active userUid/username link
+  if (memberSnap?.exists()) {
+    batch.update(doc(db, 'members', linkedMemberId), {
+      userUid: newUid,
+      username: newUsername,
+      updatedAt: now,
+    });
+  }
+
+  // Keep original /coaches/{coachId} ID intact — update ONLY active userUid link
+  if (coachSnap?.exists()) {
+    batch.update(doc(db, 'coaches', linkedCoachId), {
+      userUid: newUid,
+      updatedAt: now,
+    });
+  }
+
+  if (usernameChanged) {
+    batch.delete(doc(db, 'loginIndex', oldUHash));
+  }
+  batch.set(doc(db, 'loginIndex', newUHash), {
+    authEmail: loginIndexAuthEmail,
+    lookupType: 'username',
+    updatedAt: now,
+  });
+  batch.set(doc(db, 'loginIndex', pHash), {
+    authEmail: loginIndexAuthEmail,
+    lookupType: 'phone',
+    updatedAt: now,
+  });
+
+  // Update summary/accounts counters accurately (active user replaced vs inactive user replaced)
+  if (targetUser.active) {
+    batch.update(doc(db, 'summary', 'accounts'), {
+      totalUsers: increment(1),
+      disabledUsers: increment(1),
+      updatedAt: now,
+    });
+  } else {
+    batch.update(doc(db, 'summary', 'accounts'), {
+      totalUsers: increment(1),
+      [summaryFieldForRole(targetUser.role)]: increment(1),
+      updatedAt: now,
+    });
+  }
+
+  const preserveLabel = linkedMemberId
+    ? `مع حفظ ملف العضو (${linkedMemberId}) وكامل سجلاته`
+    : linkedCoachId
+      ? `مع حفظ ملف المدرب (${linkedCoachId}) وكامل سجلاته`
+      : '';
+
+  batch.set(doc(collection(db, 'auditLogs')), {
+    actorUid: adminProfile.uid,
+    actorName: adminProfile.fullName,
+    actorRole: 'admin',
+    action: 'LOGIN_REISSUED',
+    targetUid: newUid,
+    targetLabel: `${targetUser.fullName} (${newUsername})`,
+    details: `تم إصدار بيانات دخول جديدة للحساب وتعطيل الحساب السابق (${targetUser.uid}) ${preserveLabel}.`.trim(),
+    createdAt: now,
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${newUid}`);
+  }
+
+  return {
+    newUid,
+    oldUid: targetUser.uid,
+    linkedMemberId: memberSnap?.exists() ? linkedMemberId : '',
+    linkedCoachId: coachSnap?.exists() ? linkedCoachId : '',
+    username: newUsername,
+  };
 }
 
 export interface PasswordChangeResult {
   clearedMandatoryFlag: boolean;
-  requiresServerFunctionOrAdmin: boolean;
 }
 
 /**
- * Changes the signed-in user's own password.
- * - When mustChangePassword is true AND Cloud Functions are configured, calls
- *   /completeMandatoryPasswordChange so the server atomically verifies the real password change
- *   and clears mustChangePassword: false via Admin SDK (zero client bypass!).
- * - When Cloud Functions are not configured (Starter Tier), changes the password in Firebase Auth
- *   and records PASSWORD_CHANGED in /auditLogs, without attempting any insecure client write to
- *   mustChangePassword (which firestore.rules strictly blocks).
+ * Changes the signed-in user's own password completely client-side (Spark plan compatible):
+ * 1. Re-authenticates with current password.
+ * 2. Updates Firebase Auth password via updatePassword().
+ * 3. If mustChangePassword was true, atomically sets mustChangePassword = false & passwordChangedAt = serverTimestamp()
+ *    alongside an immutable PASSWORD_CHANGED entry in /auditLogs.
  */
 export async function changeOwnPassword(
   userProfile: UserAccount,
@@ -766,30 +1050,21 @@ export async function changeOwnPassword(
     throw new Error('كلمة المرور الجديدة يجب أن تختلف عن كلمة المرور الحالية.');
   }
 
-  // Server-verified mandatory password change path (Blaze Cloud Function)
-  if (userProfile.mustChangePassword && hasCloudFunctionsConfigured()) {
-    const idToken = await currentUser.getIdToken();
-    const res = await fetch(`${FUNCTIONS_BASE_URL}/completeMandatoryPasswordChange`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify({ currentPassword, newPassword }),
-    });
-    const body = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) {
-      throw new Error(body.error || 'تعذر إتمام تغيير كلمة المرور عبر الخادم.');
-    }
-    return { clearedMandatoryFlag: true, requiresServerFunctionOrAdmin: false };
-  }
-
-  // Client-side Firebase Auth real password update + immutable audit log
   const credential = EmailAuthProvider.credential(currentUser.email, currentPassword);
   await reauthenticateWithCredential(currentUser, credential);
   await updatePassword(currentUser, newPassword);
 
   const batch = writeBatch(db);
+  const now = serverTimestamp();
+
+  if (userProfile.mustChangePassword) {
+    batch.update(doc(db, 'users', userProfile.uid), {
+      mustChangePassword: false,
+      passwordChangedAt: now,
+      updatedAt: now,
+    });
+  }
+
   batch.set(doc(collection(db, 'auditLogs')), {
     actorUid: userProfile.uid,
     actorName: userProfile.fullName,
@@ -797,19 +1072,20 @@ export async function changeOwnPassword(
     action: 'PASSWORD_CHANGED',
     targetUid: userProfile.uid,
     targetLabel: `${userProfile.fullName} (${userProfile.username})`,
-    details: 'قام المستخدم بتغيير كلمة المرور الخاصة به بنجاح.',
-    createdAt: serverTimestamp(),
+    details: userProfile.mustChangePassword
+      ? 'قام المستخدم بتغيير كلمة المرور الإلزامية بنجاح.'
+      : 'قام المستخدم بتغيير كلمة المرور الخاصة به بنجاح.',
+    createdAt: now,
   });
 
   try {
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, 'auditLogs');
+    handleFirestoreError(error, OperationType.WRITE, `users/${userProfile.uid}`);
   }
 
   return {
-    clearedMandatoryFlag: !userProfile.mustChangePassword,
-    requiresServerFunctionOrAdmin: userProfile.mustChangePassword,
+    clearedMandatoryFlag: true,
   };
 }
 
@@ -1103,7 +1379,7 @@ export async function listUsersPaginated(
     }
   } else if (viewer.role === 'coach') {
     constraints.push(where('role', '==', 'trainee'));
-    constraints.push(where('assignedCoachId', '==', viewer.uid));
+    constraints.push(where('assignedCoachId', '==', getCoachIdForUser(viewer)));
   } else {
     return { items: [], lastDoc: null, hasMore: false };
   }
@@ -1226,7 +1502,7 @@ export async function searchUsersGlobal(
           ? [where('role', '==', roleFilter)]
           : [where('role', 'in', ['trainee', 'coach'])]
         : viewer.role === 'coach'
-          ? [where('role', '==', 'trainee'), where('assignedCoachId', '==', viewer.uid)]
+          ? [where('role', '==', 'trainee'), where('assignedCoachId', '==', getCoachIdForUser(viewer))]
           : [];
 
     if (baseConstraints.length === 0) return [];

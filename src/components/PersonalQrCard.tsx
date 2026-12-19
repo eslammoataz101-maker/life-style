@@ -9,7 +9,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
-import type { UserAccount } from '../types/auth';
+import { getMemberIdForUser, type UserAccount } from '../types/auth';
 import { ATTENDANCE_VALIDATION_LIMITS } from '../types/gym';
 import { createPersonalMemberQrPayload } from '../services/attendanceService';
 
@@ -33,12 +33,14 @@ export const PersonalQrCard: React.FC<PersonalQrCardProps> = ({
   const [copied, setCopied] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
+  const subjectQrId = isShiftUser ? trainee.uid : getMemberIdForUser(trainee);
+
   const regenerate = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const generated = await createPersonalMemberQrPayload(
-        trainee.uid,
+        subjectQrId,
         ATTENDANCE_VALIDATION_LIMITS.personalQrTtlSeconds
       );
       const dataUrl = await QRCode.toDataURL(generated.payload, {
@@ -63,7 +65,7 @@ export const PersonalQrCard: React.FC<PersonalQrCardProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [trainee.uid, compact]);
+  }, [subjectQrId, compact]);
 
   useEffect(() => {
     void regenerate();

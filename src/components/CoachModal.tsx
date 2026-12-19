@@ -90,7 +90,7 @@ export const CoachModal: React.FC<CoachModalProps> = ({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(true);
 
   // Operational fields
   const [fullName, setFullName] = useState(

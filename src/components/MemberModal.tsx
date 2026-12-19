@@ -98,7 +98,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(true);
 
   // Member fields
   const [fullName, setFullName] = useState(
@@ -234,7 +234,9 @@ export const MemberModal: React.FC<MemberModalProps> = ({
     e.preventDefault();
     setError(null);
 
-    const selectedCoach = coaches.find((c) => c.uid === assignedCoachId);
+    const selectedCoach = coaches.find(
+      (c) => (c.coachId && c.coachId.trim() ? c.coachId.trim() : c.uid) === assignedCoachId
+    );
     const assignedCoachName =
       selectedCoach?.fullName ||
       (editingMember && editingMember.assignedCoachId === assignedCoachId
@@ -728,11 +730,15 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                   className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white focus:border-[#C9A84C] focus:outline-none"
                 >
                   <option value="">بدون مدرب معيّن حالياً</option>
-                  {coaches.map((coach) => (
-                    <option key={coach.uid} value={coach.uid}>
-                      {coach.fullName}
-                    </option>
-                  ))}
+                  {coaches.map((coach) => {
+                    const coachEntityId =
+                      coach.coachId && coach.coachId.trim() ? coach.coachId.trim() : coach.uid;
+                    return (
+                      <option key={coach.uid} value={coachEntityId}>
+                        {coach.fullName}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 

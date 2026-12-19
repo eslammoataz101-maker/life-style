@@ -78,12 +78,12 @@ const ROLE_MATRIX: {
   {
     role: 'المدرب (Coach)',
     scope: 'الوصول للمتدربين المعيّنين له فقط (assignedCoachId) لخطط التمرين والملاحظات والتقدم.',
-    enforcedBy: 'قيد assignedCoachId == request.auth.uid',
+    enforcedBy: 'قيد assignedCoachId == callerCoachId() في قواعد Firestore',
   },
   {
     role: 'المتدرب (Trainee)',
     scope: 'قراءة بياناته فقط، وتسجيل الحضور عبر QR الاستقبال، وتعديل صورته الشخصية وخيار لوحة المتصدرين وكلمة المرور.',
-    enforcedBy: 'قيد uid == request.auth.uid + affectedKeys().hasOnly',
+    enforcedBy: 'قيد uid == request.auth.uid و memberId + affectedKeys().hasOnly',
   },
 ];
 

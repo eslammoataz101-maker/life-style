@@ -32,7 +32,11 @@ import {
   updateMemberCoachNotes,
   updateOwnMemberPhoto,
 } from '../services/membersService';
-import type { UserAccount } from '../types/auth';
+import {
+  getCoachIdForUser,
+  getMemberIdForUser,
+  type UserAccount,
+} from '../types/auth';
 import {
   MEASUREMENT_VALIDATION_LIMITS,
   MEMBER_GENDER_LABELS_AR,
@@ -359,7 +363,8 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({
   onMemberUpdated,
 }) => {
   const isAdminOrStaff = currentUser.role === 'admin' || currentUser.role === 'staff';
-  const isTraineeSelf = currentUser.role === 'trainee' && currentUser.uid === memberId;
+  const isTraineeSelf =
+    currentUser.role === 'trainee' && getMemberIdForUser(currentUser) === memberId;
 
   const [member, setMember] = useState<MemberProfile | null>(initialMember);
   const [measurements, setMeasurements] = useState<BodyMeasurement[]>([]);
@@ -399,7 +404,7 @@ export const MemberProfileView: React.FC<MemberProfileViewProps> = ({
     if (!member) return false;
     return (
       isAdminOrStaff ||
-      (currentUser.role === 'coach' && member.assignedCoachId === currentUser.uid)
+      (currentUser.role === 'coach' && member.assignedCoachId === getCoachIdForUser(currentUser))
     );
   }, [member, isAdminOrStaff, currentUser]);
 

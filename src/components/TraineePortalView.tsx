@@ -29,7 +29,7 @@ import {
   UserCircle,
   Video,
 } from 'lucide-react';
-import type { SystemSettings, UserAccount } from '../types/auth';
+import { getMemberIdForUser, type SystemSettings, type UserAccount } from '../types/auth';
 import {
   BOOKING_STATUS_LABELS_AR,
   PAYMENT_METHOD_LABELS_AR,
@@ -135,6 +135,8 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
 
   const gymName = settings?.gymName || 'لايف ستايل جيم';
 
+  const myMemberId = getMemberIdForUser(userProfile);
+
   const fetchPortal = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -142,7 +144,7 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
     try {
       const [snapshot, sumRes, cfgRes, boardRes, vouchersRes] = await Promise.all([
         loadTraineePortalData(userProfile),
-        getMemberPointsSummary(userProfile, userProfile.uid).catch(() => ({
+        getMemberPointsSummary(userProfile, myMemberId).catch(() => ({
           summary: null,
           fromCache: false,
         })),
@@ -152,7 +154,7 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
           fromCache: false,
         })),
         listVouchers(userProfile, {
-          memberId: userProfile.uid,
+          memberId: myMemberId,
           status: 'active',
           maxItems: 20,
         }).catch(() => [] as VoucherRecord[]),
@@ -170,7 +172,7 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [userProfile]);
+  }, [userProfile, myMemberId]);
 
   useEffect(() => {
     void fetchPortal();
@@ -244,12 +246,12 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
     if (!monthlyBoard) {
       return 'بانتظار النشر';
     }
-    const ptsIdx = monthlyBoard.mostPoints.findIndex((i) => i.memberId === userProfile.uid);
+    const ptsIdx = monthlyBoard.mostPoints.findIndex((i) => i.memberId === myMemberId);
     if (ptsIdx >= 0) return `#${ptsIdx + 1} (نقاط)`;
-    const visitsIdx = monthlyBoard.mostVisits.findIndex((i) => i.memberId === userProfile.uid);
+    const visitsIdx = monthlyBoard.mostVisits.findIndex((i) => i.memberId === myMemberId);
     if (visitsIdx >= 0) return `#${visitsIdx + 1} (حضور)`;
     return homeMonthlyPoints > 0 ? 'خارج أول 50' : '—';
-  }, [homeMonthlyPoints, monthlyBoard, userProfile.leaderboardOptIn, userProfile.uid]);
+  }, [homeMonthlyPoints, monthlyBoard, userProfile.leaderboardOptIn, myMemberId]);
 
   const usableVouchers = useMemo(
     () => activeVouchers.filter((v) => v.expiresAt >= todayKey),
@@ -994,7 +996,7 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
       {activeSubTab === 'points' && (
         <MemberPointsPanel
           viewer={userProfile}
-          memberId={userProfile.uid}
+          memberId={myMemberId}
           memberName={member?.fullName || userProfile.fullName}
           defaultShowGuide={pointsGuideDefault}
           onPointsUpdated={() => void fetchPortal()}

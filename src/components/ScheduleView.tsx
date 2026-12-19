@@ -25,7 +25,11 @@ import {
   toggleGymClassActive,
 } from '../services/scheduleService';
 import { listSportsForSelection } from '../services/sportsService';
-import type { UserAccount } from '../types/auth';
+import {
+  getCoachIdForUser,
+  getMemberIdForUser,
+  type UserAccount,
+} from '../types/auth';
 import {
   CLASS_VALIDATION_LIMITS,
   type ClassBooking,
@@ -45,6 +49,8 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ currentUser, onDataC
   const isAdminOrStaff = currentUser.role === 'admin' || currentUser.role === 'staff';
   const isCoach = currentUser.role === 'coach';
   const isTrainee = currentUser.role === 'trainee';
+  const viewerMemberId = getMemberIdForUser(currentUser);
+  const viewerCoachId = getCoachIdForUser(currentUser);
 
   const cancelHoursCutoff =
     settings?.bookingCancelHoursBefore ?? CLASS_VALIDATION_LIMITS.defaultBookingCancelHours;
@@ -133,11 +139,11 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ currentUser, onDataC
       const entry = map.get(key) ?? { bookedCount: 0, waitlistCount: 0, myBooking: null };
       if (b.status === 'booked') entry.bookedCount += 1;
       if (b.status === 'waitlisted') entry.waitlistCount += 1;
-      if (b.memberId === currentUser.uid) entry.myBooking = b;
+      if (b.memberId === viewerMemberId) entry.myBooking = b;
       map.set(key, entry);
     }
     return map;
-  }, [weekBookings, currentUser.uid]);
+  }, [weekBookings, viewerMemberId]);
 
   const dateKeyByDay = useMemo(() => {
     const map: Record<number, string> = {};
@@ -150,7 +156,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ currentUser, onDataC
   // Apply role & user filters
   const filteredClasses = useMemo(() => {
     return classes.filter((cls) => {
-      if (isCoach && cls.coachId !== currentUser.uid) return false;
+      if (isCoach && cls.coachId !== viewerCoachId) return false;
       if (isTrainee && !cls.active) return false;
       if (!showArchived && !cls.active) return false;
       if (sportFilter !== 'all' && cls.sportId !== sportFilter) return false;
@@ -170,7 +176,7 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ currentUser, onDataC
     sportFilter,
     coachFilter,
     traineeScope,
-    currentUser.uid,
+    viewerCoachId,
     dateKeyByDay,
     bookingStatsBySession,
   ]);
@@ -200,12 +206,12 @@ export const ScheduleView: React.FC<ScheduleViewProps> = ({ currentUser, onDataC
     const activeCount = filteredClasses.filter((c) => c.active).length;
     const totalMyBookings = isTrainee
       ? weekBookings.filter(
-          (b) => b.memberId === currentUser.uid && (b.status === 'booked' || b.status === 'waitlisted')
+          (b) => b.memberId === viewerMemberId && (b.status === 'booked' || b.status === 'waitlisted')
         ).length
       : weekBookings.filter((b) => b.status === 'booked').length;
     const waitlistTotal = weekBookings.filter((b) => b.status === 'waitlisted').length;
     return { activeCount, totalMyBookings, waitlistTotal };
-  }, [filteredClasses, weekBookings, isTrainee, currentUser.uid]);
+  }, [filteredClasses, weekBookings, isTrainee, viewerMemberId]);
 
   const handleToggleClassActive = async (cls: GymClass) => {
     setBusyClassId(cls.id);

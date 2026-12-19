@@ -23,7 +23,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import type { UserAccount } from '../types/auth';
+import { getMemberIdForUser, type UserAccount } from '../types/auth';
 import {
   POINTS_VALIDATION_LIMITS,
   REWARD_REDEMPTION_STATUS_LABELS_AR,
@@ -207,7 +207,7 @@ export const RewardsView: React.FC<RewardsViewProps> = ({ currentUser, onDataCha
         listVouchers(currentUser, { maxItems: 180 }),
         getPointsSettings().catch(() => null),
         !isManager
-          ? getMemberPointsSummary(currentUser, currentUser.uid).catch(() => ({
+          ? getMemberPointsSummary(currentUser, getMemberIdForUser(currentUser)).catch(() => ({
               summary: null,
               fromCache: false,
             }))

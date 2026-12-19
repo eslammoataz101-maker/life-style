@@ -23,7 +23,11 @@ import {
   getOperationsSummary,
   listSportsForSelection,
 } from '../services/sportsService';
-import type { UserAccount } from '../types/auth';
+import {
+  getCoachIdForUser,
+  getMemberIdForUser,
+  type UserAccount,
+} from '../types/auth';
 import {
   SUBSCRIPTION_STATUS_LABELS_AR,
   type MemberProfile,
@@ -159,7 +163,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
         const res = await listMembersPaginated(currentUser, {
           statusFilter,
           sportId: sportFilter,
-          coachId: isCoach ? currentUser.uid : coachFilter,
+          coachId: isCoach ? getCoachIdForUser(currentUser) : coachFilter,
           pageSize: 20,
           cursor: reset ? null : nextCursor,
         });
@@ -195,7 +199,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
     void searchMembersGlobal(currentUser, debouncedQuery, {
       statusFilter,
       sportId: sportFilter,
-      coachId: isCoach ? currentUser.uid : coachFilter,
+      coachId: isCoach ? getCoachIdForUser(currentUser) : coachFilter,
     })
       .then((results) => {
         if (!cancelled) {
@@ -249,7 +253,7 @@ export const MembersView: React.FC<MembersViewProps> = ({
     return (
       <MemberProfileView
         currentUser={currentUser}
-        memberId={currentUser.uid}
+        memberId={getMemberIdForUser(currentUser)}
         sportsCatalog={sportsOptions}
       />
     );
@@ -411,11 +415,14 @@ export const MembersView: React.FC<MembersViewProps> = ({
               >
                 <option value="all">كل المدربين</option>
                 <option value="unassigned">بدون مدرب معيّن</option>
-                {coachesOptions.map((coach) => (
-                  <option key={coach.uid} value={coach.uid}>
-                    {coach.fullName}
-                  </option>
-                ))}
+                {coachesOptions.map((coach) => {
+                  const coachEntityId = getCoachIdForUser(coach);
+                  return (
+                    <option key={coach.uid} value={coachEntityId}>
+                      {coach.fullName}
+                    </option>
+                  );
+                })}
               </select>
             )}
           </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BookTemplate, CheckCircle2, ClipboardList, Loader2, X } from 'lucide-react';
-import type { UserAccount } from '../types/auth';
+import { getCoachIdForUser, type UserAccount } from '../types/auth';
 import {
   ATTENDANCE_VALIDATION_LIMITS,
   type MemberProfile,
@@ -111,8 +111,8 @@ export const WorkoutPlanModal: React.FC<WorkoutPlanModalProps> = ({
     try {
       const coachId =
         actor.role === 'coach'
-          ? actor.uid
-          : existingPlan?.coachId || member.assignedCoachId || actor.uid;
+          ? getCoachIdForUser(actor)
+          : existingPlan?.coachId || member.assignedCoachId || getCoachIdForUser(actor);
       const coachName =
         actor.role === 'coach'
           ? actor.fullName || actor.username

@@ -9,7 +9,7 @@ import {
   Sparkles,
   Video,
 } from 'lucide-react';
-import type { UserAccount } from '../types/auth';
+import { getMemberIdForUser, type UserAccount } from '../types/auth';
 import type { WorkoutPlan } from '../types/gym';
 import {
   listWorkoutCompletionsForDate,
@@ -51,13 +51,15 @@ export const TraineeWorkoutPlanTab: React.FC<TraineeWorkoutPlanTabProps> = ({
     }
   }, [initialCompletions, selectedDate, todayKey]);
 
+  const memberId = getMemberIdForUser(userProfile);
+
   const handleSelectDate = async (dateKey: string) => {
     if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dateKey)) return;
     setSelectedDate(dateKey);
     setError(null);
     setLoadingDate(true);
     try {
-      const map = await listWorkoutCompletionsForDate(userProfile, userProfile.uid, dateKey);
+      const map = await listWorkoutCompletionsForDate(userProfile, memberId, dateKey);
       setCompletionsByPlan(map);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل سجل التمارين لهذا اليوم.');
@@ -76,7 +78,7 @@ export const TraineeWorkoutPlanTab: React.FC<TraineeWorkoutPlanTabProps> = ({
 
     try {
       const { completedIndices } = await toggleWorkoutExerciseCompletion(userProfile, {
-        memberId: userProfile.uid,
+        memberId,
         planId: plan.id,
         dateKey: selectedDate,
         exerciseIndex,

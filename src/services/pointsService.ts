@@ -17,7 +17,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import type { UserAccount } from '../types/auth';
+import { getMemberIdForUser, type UserAccount } from '../types/auth';
 import {
   POINTS_LEDGER_TYPE_LABELS_AR,
   POINTS_LEVEL_LABELS_AR,
@@ -321,12 +321,35 @@ export function getNextLevelProgress(
 // 3. Points Ledger & Member Summary Reads
 // ============================================================================
 
+async function resolveMemberRecipientInfo(memberId: string): Promise<{
+  recipientUid: string;
+  optedIn: boolean | null;
+}> {
+  try {
+    const memberSnap = await getDoc(doc(db, 'members', memberId)).catch(() => null);
+    const userUid =
+      memberSnap && memberSnap.exists()
+        ? ((memberSnap.data() as { userUid?: string }).userUid || memberId)
+        : memberId;
+    const userSnap = await getDoc(doc(db, 'users', userUid)).catch(() => null);
+    return {
+      recipientUid: userUid,
+      optedIn:
+        userSnap && userSnap.exists()
+          ? Boolean((userSnap.data() as UserAccount).leaderboardOptIn)
+          : null,
+    };
+  } catch {
+    return { recipientUid: memberId, optedIn: null };
+  }
+}
+
 export async function getMemberPointsSummary(
   viewer: UserAccount,
   memberId: string
 ): Promise<{ summary: MemberPointsSummary | null; fromCache: boolean }> {
   const isPrivileged = viewer.role === 'admin' || viewer.role === 'staff';
-  if (!isPrivileged && viewer.uid !== memberId) {
+  if (!isPrivileged && getMemberIdForUser(viewer) !== memberId) {
     throw new Error('غير مصرح بعرض ملخص نقاط عضو آخر.');
   }
 
@@ -356,7 +379,7 @@ export async function listMemberPointsLedger(
   maxItems: number = 100
 ): Promise<{ items: PointsLedgerEntry[]; fromCache: boolean }> {
   const isPrivileged = viewer.role === 'admin' || viewer.role === 'staff';
-  if (!isPrivileged && viewer.uid !== memberId) {
+  if (!isPrivileged && getMemberIdForUser(viewer) !== memberId) {
     throw new Error('غير مصرح بعرض سجل نقاط عضو آخر.');
   }
 
@@ -571,9 +594,9 @@ export async function awardPointsForVerifiedAttendance(
   const dateKey = att.checkInDate;
   const monthKey = dateKey.slice(0, 7);
 
-  const [summarySnap, userSnap, alreadyVisitAwarded] = await Promise.all([
+  const [summarySnap, recipientInfo, alreadyVisitAwarded] = await Promise.all([
     getDoc(doc(db, 'memberPointsSummary', memberId)),
-    getDoc(doc(db, 'users', memberId)).catch(() => null),
+    resolveMemberRecipientInfo(memberId),
     ledgerDocExists(`visit_${attendanceId}`),
   ]);
 
@@ -617,9 +640,7 @@ export async function awardPointsForVerifiedAttendance(
     };
   }
 
-  const optedIn = userSnap && userSnap.exists()
-    ? Boolean((userSnap.data() as UserAccount).leaderboardOptIn)
-    : existingSummary?.optedIn ?? false;
+  const optedIn = recipientInfo.optedIn ?? existingSummary?.optedIn ?? false;
 
   // Read recent valid attendance once to evaluate weekly consistency & streak milestones accurately
   const attHistorySnap = await getDocs(
@@ -856,7 +877,7 @@ export async function awardPointsForVerifiedAttendance(
     const ptsNotifId = `notif_pts_${att.id}`;
     const ptsNotifPayload = buildNotificationDocData({
       id: ptsNotifId,
-      recipientUid: memberId,
+      recipientUid: recipientInfo.recipientUid,
       recipientRole: 'trainee',
       sender: actor,
       type: 'points_earned',
@@ -871,7 +892,7 @@ export async function awardPointsForVerifiedAttendance(
       const lvlNotifId = `notif_lvl_${att.id}_${finalLevel}`;
       const lvlNotifPayload = buildNotificationDocData({
         id: lvlNotifId,
-        recipientUid: memberId,
+        recipientUid: recipientInfo.recipientUid,
         recipientRole: 'trainee',
         sender: actor,
         type: 'level_up',
@@ -936,11 +957,11 @@ export async function approvePointsForAttendanceAdminOnly(
 
   const autoVisitId = `visit_${record.id}`;
   const adminApprovalId = `adj_att_${record.id}`;
-  const [hasAutoVisit, hasAdminApproval, summarySnap, userSnap] = await Promise.all([
+  const [hasAutoVisit, hasAdminApproval, summarySnap, recipientInfo] = await Promise.all([
     ledgerDocExists(autoVisitId),
     ledgerDocExists(adminApprovalId),
     getDoc(doc(db, 'memberPointsSummary', record.memberId)),
-    getDoc(doc(db, 'users', record.memberId)).catch(() => null),
+    resolveMemberRecipientInfo(record.memberId),
   ]);
 
   if (hasAutoVisit || hasAdminApproval) {
@@ -950,9 +971,7 @@ export async function approvePointsForAttendanceAdminOnly(
   const existingSummary = summarySnap.exists()
     ? (summarySnap.data() as MemberPointsSummary)
     : null;
-  const optedIn = userSnap && userSnap.exists()
-    ? Boolean((userSnap.data() as UserAccount).leaderboardOptIn)
-    : existingSummary?.optedIn ?? false;
+  const optedIn = recipientInfo.optedIn ?? existingSummary?.optedIn ?? false;
 
   const todayKey = getCairoTodayKey();
   const currentMonthKey = todayKey.slice(0, 7);
@@ -1044,7 +1063,7 @@ export async function approvePointsForAttendanceAdminOnly(
     doc(db, 'notifications', ptsNotifId),
     buildNotificationDocData({
       id: ptsNotifId,
-      recipientUid: record.memberId,
+      recipientUid: recipientInfo.recipientUid,
       recipientRole: 'trainee',
       sender: admin,
       type: 'points_earned',
@@ -1061,7 +1080,7 @@ export async function approvePointsForAttendanceAdminOnly(
       doc(db, 'notifications', lvlNotifId),
       buildNotificationDocData({
         id: lvlNotifId,
-        recipientUid: record.memberId,
+        recipientUid: recipientInfo.recipientUid,
         recipientRole: 'trainee',
         sender: admin,
         type: 'level_up',
@@ -1175,10 +1194,10 @@ export async function adminAdjustMemberPoints(
     throw new Error('يرجى كتابة سبب واضح للتعديل اليدوي (3 أحرف على الأقل).');
   }
 
-  const [cfg, summarySnap, userSnap] = await Promise.all([
+  const [cfg, summarySnap, recipientInfo] = await Promise.all([
     getPointsSettings(),
     getDoc(doc(db, 'memberPointsSummary', memberId)),
-    getDoc(doc(db, 'users', memberId)).catch(() => null),
+    resolveMemberRecipientInfo(memberId),
   ]);
 
   const existingSummary = summarySnap.exists()
@@ -1198,10 +1217,7 @@ export async function adminAdjustMemberPoints(
 
   const todayKey = getCairoTodayKey();
   const currentMonthKey = todayKey.slice(0, 7);
-  const optedIn =
-    userSnap && userSnap.exists()
-      ? Boolean((userSnap.data() as UserAccount).leaderboardOptIn)
-      : existingSummary?.optedIn ?? false;
+  const optedIn = recipientInfo.optedIn ?? existingSummary?.optedIn ?? false;
 
   const nextLifetime = Math.max(0, prevLifetime + deltaPoints);
   const prevMonthly =
@@ -1269,7 +1285,7 @@ export async function adminAdjustMemberPoints(
       doc(db, 'notifications', ptsNotifId),
       buildNotificationDocData({
         id: ptsNotifId,
-        recipientUid: memberId,
+        recipientUid: recipientInfo.recipientUid,
         recipientRole: 'trainee',
         sender: admin,
         type: 'points_earned',
@@ -1286,7 +1302,7 @@ export async function adminAdjustMemberPoints(
         doc(db, 'notifications', lvlNotifId),
         buildNotificationDocData({
           id: lvlNotifId,
-          recipientUid: memberId,
+          recipientUid: recipientInfo.recipientUid,
           recipientRole: 'trainee',
           sender: admin,
           type: 'level_up',

@@ -29,7 +29,11 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import type { UserAccount } from '../types/auth';
+import {
+  getCoachIdForUser,
+  getMemberIdForUser,
+  type UserAccount,
+} from '../types/auth';
 import {
   MEASUREMENT_VALIDATION_LIMITS,
   MEMBER_VALIDATION_LIMITS,
@@ -42,10 +46,12 @@ import {
   type PaymentRecord,
 } from '../types/gym';
 import {
+  EMAIL_LOGIN_SENTINEL_AUTH_EMAIL,
   generateInternalAuthEmail,
   getCairoTodayKey,
   hashPhoneLookup,
   hashUsernameLookup,
+  isInternalAuthEmail,
   isValidEgyptianPhone,
   isValidEmail,
   isValidUsername,
@@ -92,8 +98,10 @@ function matchesMemberFilters(
     coachId?: string;
   }
 ): boolean {
-  if (viewer.role === 'coach' && member.assignedCoachId !== viewer.uid) return false;
-  if (viewer.role === 'trainee' && member.userUid !== viewer.uid) return false;
+  if (viewer.role === 'coach' && member.assignedCoachId !== getCoachIdForUser(viewer)) return false;
+  if (viewer.role === 'trainee' && member.id !== getMemberIdForUser(viewer) && member.userUid !== viewer.uid) {
+    return false;
+  }
 
   if (filters.statusFilter && filters.statusFilter !== 'all') {
     if (member.subscriptionStatus !== filters.statusFilter) return false;
@@ -136,7 +144,7 @@ export async function listMembersPaginated(
   } = {}
 ): Promise<PaginatedMembersResult> {
   if (viewer.role === 'trainee') {
-    const own = await getMemberById(viewer.uid);
+    const own = await getMemberById(getMemberIdForUser(viewer));
     return {
       items: own ? [own] : [],
       lastDoc: null,
@@ -151,7 +159,7 @@ export async function listMembersPaginated(
   const sportId = options.sportId && options.sportId !== 'all' ? options.sportId : '';
   const coachId =
     viewer.role === 'coach'
-      ? viewer.uid
+      ? getCoachIdForUser(viewer)
       : options.coachId && options.coachId !== 'all'
         ? options.coachId
         : '';
@@ -170,7 +178,7 @@ export async function listMembersPaginated(
 
   // Choose ONE primary Firestore constraint so zero composite indexes are needed
   if (viewer.role === 'coach') {
-    constraints.push(where('assignedCoachId', '==', viewer.uid));
+    constraints.push(where('assignedCoachId', '==', getCoachIdForUser(viewer)));
   } else if (sportId) {
     constraints.push(where('sportIds', 'array-contains', sportId));
   } else if (coachId === 'unassigned') {
@@ -338,7 +346,7 @@ export async function searchMembersGlobal(
     // Bounded multi-page scan fallback for substring Arabic names / middle names / Coach RBAC
     const baseConstraints: QueryConstraint[] =
       viewer.role === 'coach'
-        ? [where('assignedCoachId', '==', viewer.uid)]
+        ? [where('assignedCoachId', '==', getCoachIdForUser(viewer))]
         : filters.coachId && filters.coachId !== 'all'
           ? [where('assignedCoachId', '==', filters.coachId === 'unassigned' ? '' : filters.coachId)]
           : filters.statusFilter && filters.statusFilter !== 'all'
@@ -606,6 +614,7 @@ export async function createMemberWithOptionalAccount(
   let username = '';
   let createdNewAuthAccount = false;
   let authEmail = '';
+  let loginIndexAuthEmail = '';
   let uHash = '';
   let pHash = '';
   let recoveryEmail = '';
@@ -618,7 +627,7 @@ export async function createMemberWithOptionalAccount(
     if (input.existingTrainee.role !== 'trainee') {
       throw new Error('يمكن ربط ملف العضوية بحساب متدرب (Trainee) فقط.');
     }
-    targetUid = input.existingTrainee.uid;
+    targetUid = getMemberIdForUser(input.existingTrainee);
     username = input.existingTrainee.username;
     // Keep linked account's canonical login phone unless Admin explicitly swaps it later
     effectivePhone = input.existingTrainee.phone;
@@ -663,7 +672,8 @@ export async function createMemberWithOptionalAccount(
       throw new Error('رقم الهاتف مسجل بالفعل لحساب آخر.');
     }
 
-    authEmail = generateInternalAuthEmail();
+    authEmail = recoveryEmail ? recoveryEmail : generateInternalAuthEmail();
+    loginIndexAuthEmail = recoveryEmail ? EMAIL_LOGIN_SENTINEL_AUTH_EMAIL : authEmail;
     const secondaryAppName = `lsg-member-creator-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const secondaryApp = initializeApp(firebaseConfig, secondaryAppName);
     const secondaryAuth = getAuth(secondaryApp);
@@ -695,7 +705,7 @@ export async function createMemberWithOptionalAccount(
       recoveryEmail,
       photoUrl: clean.photoUrl,
       assignedCoachId: clean.assignedCoachId,
-      mustChangePassword: Boolean(input.mustChangePassword),
+      mustChangePassword: input.mustChangePassword !== undefined ? Boolean(input.mustChangePassword) : true,
       leaderboardOptIn: false,
       notes: '',
       createdAt: now,
@@ -704,13 +714,13 @@ export async function createMemberWithOptionalAccount(
     });
 
     batch.set(doc(db, 'loginIndex', uHash), {
-      authEmail,
+      authEmail: loginIndexAuthEmail,
       lookupType: 'username',
       updatedAt: now,
     });
 
     batch.set(doc(db, 'loginIndex', pHash), {
-      authEmail,
+      authEmail: loginIndexAuthEmail,
       lookupType: 'phone',
       updatedAt: now,
     });
@@ -927,9 +937,12 @@ export async function updateMemberProfile(
   batch.update(doc(db, 'users', existingMember.userUid), userUpdates);
 
   if (phoneChanged && actorRole === 'admin' && authEmailForSwap) {
+    const indexAuthEmail = isInternalAuthEmail(authEmailForSwap)
+      ? authEmailForSwap
+      : EMAIL_LOGIN_SENTINEL_AUTH_EMAIL;
     batch.delete(doc(db, 'loginIndex', oldPHash));
     batch.set(doc(db, 'loginIndex', newPHash), {
-      authEmail: authEmailForSwap,
+      authEmail: indexAuthEmail,
       lookupType: 'phone',
       updatedAt: now,
     });
@@ -971,7 +984,7 @@ export async function updateMemberCoachNotes(
   if (
     actor.role !== 'admin' &&
     actor.role !== 'staff' &&
-    !(actor.role === 'coach' && member.assignedCoachId === actor.uid)
+    !(actor.role === 'coach' && member.assignedCoachId === getCoachIdForUser(actor))
   ) {
     throw new Error('غير مصرح لك بتعديل ملاحظات المدرب لهذا العضو.');
   }
@@ -1017,6 +1030,7 @@ export async function updateOwnMemberPhoto(
     throw new Error('حجم الصورة يتجاوز الحد المسموح.');
   }
 
+  const memberId = getMemberIdForUser(trainee);
   const batch = writeBatch(db);
   const now = serverTimestamp();
 
@@ -1024,12 +1038,12 @@ export async function updateOwnMemberPhoto(
     photoUrl,
     updatedAt: now,
   });
-  batch.update(doc(db, 'members', trainee.uid), {
+  batch.update(doc(db, 'members', memberId), {
     photoUrl,
     updatedAt: now,
   });
 
-  await commitBatchWithSyncState(batch, OperationType.UPDATE, `members/${trainee.uid}`);
+  await commitBatchWithSyncState(batch, OperationType.UPDATE, `members/${memberId}`);
 }
 
 /**
@@ -1080,7 +1094,7 @@ export async function recordMemberMeasurement(
   memberName: string,
   input: RecordMeasurementInput
 ): Promise<string> {
-  const isTraineeSelf = actor.role === 'trainee' && actor.uid === memberId;
+  const isTraineeSelf = actor.role === 'trainee' && getMemberIdForUser(actor) === memberId;
   if (actor.role !== 'admin' && actor.role !== 'staff' && actor.role !== 'coach' && !isTraineeSelf) {
     throw new Error('تسجيل القياسات البدنية متاح للإدارة والموظفين والمدرب المعيّن أو المتدرب لنفسه فقط.');
   }
@@ -1156,7 +1170,7 @@ export async function updateMemberFitnessGoal(
   memberId: string,
   input: { goal?: string; goalWeightKg: number }
 ): Promise<{ queuedOffline: boolean }> {
-  const isTraineeSelf = actor.role === 'trainee' && actor.uid === memberId;
+  const isTraineeSelf = actor.role === 'trainee' && getMemberIdForUser(actor) === memberId;
   if (actor.role !== 'admin' && actor.role !== 'staff' && actor.role !== 'coach' && !isTraineeSelf) {
     throw new Error('لا تملك صلاحية تعديل الهدف التدريبي لهذا العضو.');
   }
@@ -1196,7 +1210,7 @@ export async function listMemberSubscriptionsReadOnly(
 ): Promise<MemberSubscriptionRecord[]> {
   const constraints: QueryConstraint[] = [where('memberId', '==', memberId)];
   if (viewer.role === 'coach') {
-    constraints.push(where('assignedCoachId', '==', viewer.uid));
+    constraints.push(where('assignedCoachId', '==', getCoachIdForUser(viewer)));
   }
   constraints.push(limit(30));
 
@@ -1222,7 +1236,7 @@ export async function listMemberPaymentsReadOnly(
   memberId: string
 ): Promise<PaymentRecord[]> {
   if (viewer.role === 'coach') return [];
-  if (viewer.role === 'trainee' && viewer.uid !== memberId) return [];
+  if (viewer.role === 'trainee' && getMemberIdForUser(viewer) !== memberId) return [];
 
   try {
     const snap = await getDocs(
@@ -1252,7 +1266,7 @@ export async function listMemberInstallmentsReadOnly(
   memberId: string
 ): Promise<InstallmentRecord[]> {
   if (viewer.role === 'coach') return [];
-  if (viewer.role === 'trainee' && viewer.uid !== memberId) return [];
+  if (viewer.role === 'trainee' && getMemberIdForUser(viewer) !== memberId) return [];
 
   try {
     const snap = await getDocs(

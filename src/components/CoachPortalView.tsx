@@ -30,7 +30,11 @@ import {
   type CoachPortalSnapshot,
 } from '../services/coachPortalService';
 import { formatTime12Ar } from '../services/scheduleService';
-import type { SystemSettings, UserAccount } from '../types/auth';
+import {
+  getCoachIdForUser,
+  type SystemSettings,
+  type UserAccount,
+} from '../types/auth';
 import {
   NOTIFICATION_VALIDATION_LIMITS,
   SUBSCRIPTION_STATUS_LABELS_AR,
@@ -216,7 +220,7 @@ export const CoachPortalView: React.FC<CoachPortalViewProps> = ({
     setConfirmingClassId(item.gymClass.id);
     try {
       const { queuedOffline } = await confirmAttendanceDeliveredClass(userProfile, {
-        coachId: userProfile.uid,
+        coachId: getCoachIdForUser(userProfile),
         coachName: userProfile.fullName || userProfile.username,
         gymClass: item.gymClass,
         sessionDate: item.sessionDate,
@@ -257,10 +261,10 @@ export const CoachPortalView: React.FC<CoachPortalViewProps> = ({
     const activeAssigned = (snapshot?.assignedMembers ?? []).filter((m) => m.active);
     const recipients =
       messageMode === 'all_assigned'
-        ? activeAssigned.map((m) => ({ uid: m.id, fullName: m.fullName }))
+        ? activeAssigned.map((m) => ({ uid: m.userUid || m.id, fullName: m.fullName }))
         : activeAssigned
             .filter((m) => selectedRecipientUids.includes(m.id))
-            .map((m) => ({ uid: m.id, fullName: m.fullName }));
+            .map((m) => ({ uid: m.userUid || m.id, fullName: m.fullName }));
 
     if (recipients.length === 0) {
       setError('يرجى اختيار متدرب واحد على الأقل لإرسال الرسالة.');

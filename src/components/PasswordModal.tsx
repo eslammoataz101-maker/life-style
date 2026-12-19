@@ -3,20 +3,23 @@ import {
   AlertCircle,
   CheckCircle2,
   Copy,
+  Eye,
+  EyeOff,
   KeyRound,
-  Server,
+  Mail,
+  RefreshCw,
   ShieldAlert,
+  UserPlus,
   X,
 } from 'lucide-react';
-import { CLOUD_FUNCTIONS_REFERENCE } from '../lib/cloudFunctionsReference';
 import {
-  adminResetPasswordViaFunction,
   changeOwnPassword,
-  hasCloudFunctionsConfigured,
+  reissueUserLoginAsAdmin,
+  sendPasswordResetEmailAsAdmin,
   setMustChangePasswordAsAdmin,
 } from '../services/authService';
 import type { UserAccount } from '../types/auth';
-import { translateFirebaseAuthError } from '../utils/validation';
+import { isInternalAuthEmail, translateFirebaseAuthError } from '../utils/validation';
 
 interface AdminPasswordModalProps {
   adminProfile: UserAccount;
@@ -25,21 +28,42 @@ interface AdminPasswordModalProps {
   onUpdated: () => void;
 }
 
+function generateTempPassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789@#';
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes)
+    .map((b) => chars[b % chars.length])
+    .join('');
+}
+
 export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
   adminProfile,
   targetUser,
   onClose,
   onUpdated,
 }) => {
-  const functionsReady = hasCloudFunctionsConfigured();
   const isSelf = targetUser.uid === adminProfile.uid;
+  const hasDirectEmailReset =
+    Boolean(targetUser.recoveryEmail) && !isInternalAuthEmail(targetUser.authEmail);
 
   const [newTempPassword, setNewTempPassword] = useState('');
-  const [busy, setBusy] = useState<'reset' | 'flag' | null>(null);
+  const [showTempPass, setShowTempPass] = useState(false);
+  const [reissueUsername, setReissueUsername] = useState(targetUser.username);
+  const [reissueEmail, setReissueEmail] = useState(
+    isInternalAuthEmail(targetUser.authEmail) ? targetUser.recoveryEmail || '' : ''
+  );
+  const [reissueMustChange, setReissueMustChange] = useState(true);
+  const [busy, setBusy] = useState<'flag' | 'email' | 'reissue' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [showCode, setShowCode] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [reissuedCredentials, setReissuedCredentials] = useState<{
+    username: string;
+    phone: string;
+    password: string;
+    linkedLabel: string;
+  } | null>(null);
+  const [copiedCreds, setCopiedCreds] = useState(false);
 
   const handleToggleMustChange = async (required: boolean) => {
     setError(null);
@@ -49,8 +73,8 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
       await setMustChangePasswordAsAdmin(adminProfile, targetUser, required);
       setSuccess(
         required
-          ? 'تم تفعيل قيد تغيير كلمة المرور الإلزامي عند الدخول القادم.'
-          : 'تم رفع قيد تغيير كلمة المرور الإلزامي عن هذا الحساب.'
+          ? 'تم تفعيل إلزام تغيير كلمة المرور عند الدخول القادم.'
+          : 'تم رفع قيد تغيير كلمة المرور عن هذا الحساب.'
       );
       onUpdated();
     } catch (err) {
@@ -60,15 +84,50 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
     }
   };
 
-  const handleDirectReset = async (e: React.FormEvent) => {
+  const handleSendResetEmail = async () => {
+    setError(null);
+    setSuccess(null);
+    setBusy('email');
+    try {
+      await sendPasswordResetEmailAsAdmin(adminProfile, targetUser);
+      setSuccess(
+        `تم إرسال رابط إعادة تعيين كلمة المرور إلى (${targetUser.recoveryEmail}) وتوثيق العملية في سجل الأمان.`
+      );
+    } catch (err) {
+      setError(translateFirebaseAuthError(err).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleReissueLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccess(null);
-    setBusy('reset');
+    setBusy('reissue');
     try {
-      await adminResetPasswordViaFunction(targetUser.uid, newTempPassword);
+      const issuedPassword = newTempPassword;
+      const res = await reissueUserLoginAsAdmin(adminProfile, targetUser, {
+        newPassword: issuedPassword,
+        newUsername: reissueUsername,
+        newRecoveryEmail: reissueEmail,
+        mustChangePassword: reissueMustChange,
+      });
+
+      const linkedLabel = res.linkedMemberId
+        ? `تم الحفاظ على سجل العضو (${res.linkedMemberId}) بالكامل`
+        : res.linkedCoachId
+          ? `تم الحفاظ على سجل المدرب (${res.linkedCoachId}) بالكامل`
+          : 'تم الحفاظ على نوع الحساب وصلاحياته';
+
+      setReissuedCredentials({
+        username: res.username,
+        phone: targetUser.phone,
+        password: issuedPassword,
+        linkedLabel,
+      });
       setNewTempPassword('');
-      setSuccess('تم تعيين كلمة المرور الجديدة عبر دالة الخادم وتفعيل إلزام التغيير عند الدخول القادم.');
+      setSuccess('تم إصدار بيانات الدخول الجديدة وتعطيل الدخول القديم بنجاح.');
       onUpdated();
     } catch (err) {
       setError(translateFirebaseAuthError(err).message);
@@ -77,10 +136,17 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
     }
   };
 
-  const handleCopySnippet = async () => {
-    await navigator.clipboard.writeText(CLOUD_FUNCTIONS_REFERENCE.trim());
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopyCredentials = async () => {
+    if (!reissuedCredentials) return;
+    const text = [
+      `بيانات دخول LIFE STYLE GYM — ${targetUser.fullName}`,
+      `اسم المستخدم: ${reissuedCredentials.username}`,
+      `رقم الهاتف: ${reissuedCredentials.phone}`,
+      `كلمة المرور المؤقتة: ${reissuedCredentials.password}`,
+    ].join('\n');
+    await navigator.clipboard.writeText(text);
+    setCopiedCreds(true);
+    window.setTimeout(() => setCopiedCreds(false), 2000);
   };
 
   return (
@@ -119,7 +185,38 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
               </div>
             )}
 
-            {/* 1. Mandatory password change toggle (server-locked in firestore.rules) */}
+            {reissuedCredentials && (
+              <div className="rounded-xl border border-[#C9A84C]/50 bg-[#C9A84C]/10 p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[#C9A84C]">بيانات الدخول الجديدة الجاهزة للتسليم</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCredentials()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#C9A84C]/40 bg-black px-2.5 py-1 text-[11px] font-semibold text-white hover:border-[#C9A84C] cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>{copiedCreds ? 'تم النسخ' : 'نسخ البيانات'}</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono-num text-zinc-200">
+                  <div>
+                    اسم المستخدم: <strong dir="ltr">{reissuedCredentials.username}</strong>
+                  </div>
+                  <div>
+                    الهاتف: <strong dir="ltr">{reissuedCredentials.phone}</strong>
+                  </div>
+                  <div className="sm:col-span-2">
+                    كلمة المرور المؤقتة:{' '}
+                    <strong dir="ltr" className="text-[#C9A84C] select-all">
+                      {reissuedCredentials.password}
+                    </strong>
+                  </div>
+                </div>
+                <p className="text-[11px] text-emerald-300">{reissuedCredentials.linkedLabel}</p>
+              </div>
+            )}
+
+            {/* 1. Mandatory password change toggle */}
             {!isSelf && (
               <div className="space-y-2.5 pb-4 border-b border-zinc-900">
                 <div className="flex items-center gap-2 text-sm font-bold text-white">
@@ -127,7 +224,7 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
                   <span>قيد تغيير كلمة المرور عند الدخول القادم</span>
                 </div>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  قواعد الأمان تمنع المستخدم من إلغاء هذا القيد بنفسه؛ يُزال فقط بعد تغيير حقيقي لكلمة المرور عبر دالة الخادم أو بمراجعة المدير.
+                  عند التفعيل يُطلب من المستخدم تعيين كلمة مرور جديدة عند دخوله التالي، ويُزال القيد تلقائياً بمجرد إتمام التغيير.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {targetUser.mustChangePassword ? (
@@ -135,16 +232,16 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
                       type="button"
                       disabled={busy !== null}
                       onClick={() => void handleToggleMustChange(false)}
-                      className="min-h-[44px] px-4 rounded-lg border border-emerald-700/70 bg-emerald-950/40 text-emerald-300 font-semibold text-xs sm:text-sm hover:bg-emerald-950/70 disabled:opacity-50 cursor-pointer"
+                      className="min-h-[42px] px-4 rounded-lg border border-emerald-700/70 bg-emerald-950/40 text-emerald-300 font-semibold text-xs sm:text-sm hover:bg-emerald-950/70 disabled:opacity-50 cursor-pointer"
                     >
-                      {busy === 'flag' ? 'جارٍ التحديث...' : 'رفع القيد بعد التأكد من التغيير'}
+                      {busy === 'flag' ? 'جارٍ التحديث...' : 'إلغاء إلزام تغيير كلمة المرور'}
                     </button>
                   ) : (
                     <button
                       type="button"
                       disabled={busy !== null}
                       onClick={() => void handleToggleMustChange(true)}
-                      className="min-h-[44px] px-4 rounded-lg border border-zinc-700 bg-zinc-900 text-white font-semibold text-xs sm:text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] disabled:opacity-50 cursor-pointer"
+                      className="min-h-[42px] px-4 rounded-lg border border-zinc-700 bg-zinc-900 text-white font-semibold text-xs sm:text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] disabled:opacity-50 cursor-pointer"
                     >
                       {busy === 'flag' ? 'جارٍ التفعيل...' : 'تفعيل الإلزام عند الدخول القادم'}
                     </button>
@@ -153,70 +250,147 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
               </div>
             )}
 
-            {/* 2. Server Cloud Function Direct Reset */}
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-bold text-white">
-                  <Server className="w-4 h-4 text-[#A52A2A] shrink-0" />
-                  <span>تعيين كلمة مرور جديدة مباشرة (دالة الخادم)</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowCode((v) => !v)}
-                  className="text-xs text-[#C9A84C] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {showCode ? 'إخفاء كود الدوال' : 'عرض كود Cloud Functions'}
-                </button>
+            {/* 2. Password reset link via real email */}
+            <div className="space-y-2.5 pb-4 border-b border-zinc-900">
+              <div className="flex items-center gap-2 text-sm font-bold text-white">
+                <Mail className="w-4 h-4 text-[#C9A84C] shrink-0" />
+                <span>إرسال رابط إعادة تعيين الباسورد (للحسابات ببريد حقيقي)</span>
               </div>
 
-              {functionsReady ? (
-                <form onSubmit={handleDirectReset} className="space-y-3">
-                  <input
-                    type="password"
-                    dir="ltr"
-                    required
-                    minLength={8}
-                    maxLength={72}
-                    value={newTempPassword}
-                    onChange={(e) => setNewTempPassword(e.target.value)}
-                    placeholder="كلمة مرور مؤقتة جديدة (8 أحرف+)"
-                    className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3.5 text-sm text-white text-left focus:border-[#C9A84C] focus:outline-none"
-                  />
+              {hasDirectEmailReset ? (
+                <div className="space-y-2.5">
+                  <p className="text-xs text-zinc-400 leading-relaxed">
+                    البريد المسجّل:{' '}
+                    <span dir="ltr" className="font-mono-num text-zinc-200">
+                      {targetUser.recoveryEmail}
+                    </span>
+                  </p>
                   <button
-                    type="submit"
+                    type="button"
                     disabled={busy !== null}
-                    className="min-h-[44px] px-4 rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] disabled:opacity-60 cursor-pointer"
+                    onClick={() => void handleSendResetEmail()}
+                    className="min-h-[42px] px-4 rounded-lg bg-[#C9A84C] text-black font-bold text-xs sm:text-sm hover:bg-[#d8ba63] disabled:opacity-60 inline-flex items-center gap-2 cursor-pointer"
                   >
-                    {busy === 'reset' ? 'جارٍ التعيين...' : 'تعيين كلمة المرور الجديدة'}
+                    <Mail className="w-4 h-4" />
+                    <span>{busy === 'email' ? 'جارٍ الإرسال...' : 'إرسال رابط إعادة تعيين الباسورد'}</span>
                   </button>
-                </form>
+                </div>
               ) : (
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  التعيين المباشر لكلمة مرور مستخدم آخر وفك قيد <span className="font-mono-num text-zinc-200">mustChangePassword</span> تلقائياً بعد التغيير يتطلبان نشر دالتي الخادم (<span className="font-mono-num text-zinc-200">adminResetPassword</span> و <span className="font-mono-num text-zinc-200">completeMandatoryPasswordChange</span>) على مشروع Firebase مُرقّى (خطة Blaze) ووضع رابطه في <span className="font-mono-num text-zinc-200">VITE_FUNCTIONS_BASE_URL</span>.
+                  {targetUser.recoveryEmail
+                    ? 'هذا الحساب مُنشأ بالنظام القديم ولا يقبل رابط البريد مباشرة. استخدم "إصدار بيانات دخول جديدة" بالأسفل وأدخل البريد لتفعيل الروابط مستقبلاً.'
+                    : 'هذا الحساب غير مربوط ببريد إلكتروني. استخدم "إصدار بيانات دخول جديدة" بالأسفل إذا نسي المستخدم كلمة المرور.'}
                 </p>
               )}
+            </div>
 
-              {showCode && (
-                <div className="space-y-2">
-                  <div className="flex justify-end">
+            {/* 3. Reissue new login for same member/coach/user */}
+            {!isSelf && !reissuedCredentials && (
+              <form onSubmit={handleReissueLogin} className="space-y-3">
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <UserPlus className="w-4 h-4 text-[#C9A84C] shrink-0" />
+                  <span>إصدار بيانات دخول جديدة لنفس المستخدم</span>
+                </div>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  يُنشئ حساب دخول جديد بكلمة مرور مؤقتة ويعطّل الحساب القديم فوراً، مع الحفاظ الكامل على سجل العضو أو المدرب (الاشتراكات، المدفوعات، الحضور، النقاط، والمكافآت).
+                </p>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="reissue-pass" className="text-xs font-semibold text-zinc-300">
+                      كلمة المرور المؤقتة الجديدة (8 أحرف+)
+                    </label>
                     <button
                       type="button"
-                      onClick={() => void handleCopySnippet()}
-                      className="inline-flex items-center gap-1.5 text-xs text-zinc-300 hover:text-[#C9A84C] cursor-pointer"
+                      onClick={() => {
+                        setNewTempPassword(generateTempPassword());
+                        setShowTempPass(true);
+                      }}
+                      className="inline-flex items-center gap-1 text-xs text-[#C9A84C] hover:underline cursor-pointer"
                     >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>{copied ? 'تم النسخ' : 'نسخ كود الدوال'}</span>
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>توليد كلمة قوية</span>
                     </button>
                   </div>
-                  <pre
-                    dir="ltr"
-                    className="p-3 rounded-lg bg-black border border-zinc-800 text-[11px] text-zinc-300 overflow-x-auto max-h-64 font-mono-num leading-relaxed text-left"
-                  >
-                    {CLOUD_FUNCTIONS_REFERENCE.trim()}
-                  </pre>
+                  <div className="relative">
+                    <input
+                      id="reissue-pass"
+                      type={showTempPass ? 'text' : 'password'}
+                      dir="ltr"
+                      required
+                      minLength={8}
+                      maxLength={72}
+                      value={newTempPassword}
+                      onChange={(e) => setNewTempPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black pl-10 pr-3.5 text-sm text-white font-mono-num text-left focus:border-[#C9A84C] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowTempPass((v) => !v)}
+                      aria-label={showTempPass ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+                      className="absolute inset-y-0 left-0 px-3 flex items-center text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      {showTempPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
-              )}
-            </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label htmlFor="reissue-username" className="text-xs font-semibold text-zinc-300">
+                      اسم المستخدم (يمكن إبقاءه كما هو)
+                    </label>
+                    <input
+                      id="reissue-username"
+                      type="text"
+                      dir="ltr"
+                      required
+                      minLength={3}
+                      maxLength={32}
+                      value={reissueUsername}
+                      onChange={(e) => setReissueUsername(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white font-mono-num text-left focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="reissue-email" className="text-xs font-semibold text-zinc-300">
+                      بريد إلكتروني (اختياري)
+                    </label>
+                    <input
+                      id="reissue-email"
+                      type="email"
+                      dir="ltr"
+                      maxLength={150}
+                      value={reissueEmail}
+                      onChange={(e) => setReissueEmail(e.target.value)}
+                      placeholder="user@email.com"
+                      className="w-full min-h-[42px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white text-left focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={reissueMustChange}
+                    onChange={(e) => setReissueMustChange(e.target.checked)}
+                    className="w-4 h-4 rounded accent-[#C9A84C]"
+                  />
+                  <span>إلزام المستخدم بتغيير كلمة المرور المؤقتة عند أول دخول</span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={busy !== null}
+                  className="w-full min-h-[44px] rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] disabled:opacity-60 cursor-pointer"
+                >
+                  {busy === 'reissue'
+                    ? 'جارٍ إصدار الدخول الجديد...'
+                    : 'إصدار بيانات دخول جديدة وتعطيل القديم'}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       </div>

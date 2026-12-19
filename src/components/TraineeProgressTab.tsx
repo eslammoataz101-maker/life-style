@@ -13,7 +13,7 @@ import {
   recordMemberMeasurement,
   updateMemberFitnessGoal,
 } from '../services/membersService';
-import type { UserAccount } from '../types/auth';
+import { getMemberIdForUser, type UserAccount } from '../types/auth';
 import {
   MEASUREMENT_VALIDATION_LIMITS,
   MEMBER_VALIDATION_LIMITS,
@@ -37,6 +37,7 @@ export const TraineeProgressTab: React.FC<TraineeProgressTabProps> = ({
   onUpdated,
 }) => {
   const todayKey = getCairoTodayKey();
+  const resolvedMemberId = member?.id || getMemberIdForUser(userProfile);
 
   // Goal & target weight form state
   const [goalDraft, setGoalDraft] = useState(member?.goal ?? '');
@@ -112,7 +113,7 @@ export const TraineeProgressTab: React.FC<TraineeProgressTabProps> = ({
 
     setSavingGoal(true);
     try {
-      const { queuedOffline } = await updateMemberFitnessGoal(userProfile, userProfile.uid, {
+      const { queuedOffline } = await updateMemberFitnessGoal(userProfile, resolvedMemberId, {
         goal: goalDraft,
         goalWeightKg: parsedWeight,
       });
@@ -151,7 +152,7 @@ export const TraineeProgressTab: React.FC<TraineeProgressTabProps> = ({
     try {
       await recordMemberMeasurement(
         userProfile,
-        userProfile.uid,
+        resolvedMemberId,
         member?.fullName || userProfile.fullName,
         {
           recordedDate: mDate,
@@ -527,7 +528,9 @@ export const TraineeProgressTab: React.FC<TraineeProgressTabProps> = ({
                       {m.recordedDate}
                     </span>
                     <span className="text-[11px] text-zinc-400">
-                      {m.recordedBy === userProfile.uid ? 'تسجيل شخصي' : 'بواسطة المدرب/الإدارة'}
+                      {m.recordedBy === userProfile.uid || m.recordedBy === resolvedMemberId
+                        ? 'تسجيل شخصي'
+                        : 'بواسطة المدرب/الإدارة'}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
@@ -589,7 +592,9 @@ export const TraineeProgressTab: React.FC<TraineeProgressTabProps> = ({
                           {circParts.length > 0 ? circParts.join(' · ') : '—'}
                         </td>
                         <td className="py-3 px-3 text-zinc-400">
-                          {m.recordedBy === userProfile.uid ? 'أنا' : 'المدرب/الإدارة'}
+                          {m.recordedBy === userProfile.uid || m.recordedBy === resolvedMemberId
+                            ? 'أنا'
+                            : 'المدرب/الإدارة'}
                         </td>
                         <td className="py-3 px-3 text-zinc-400 max-w-xs truncate">
                           {m.notes || '—'}

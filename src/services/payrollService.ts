@@ -16,7 +16,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import type { UserAccount } from '../types/auth';
+import { getCoachIdForUser, type UserAccount } from '../types/auth';
 import {
   COACH_SALARY_TYPE_LABELS_AR,
   COACH_VALIDATION_LIMITS,
@@ -503,7 +503,11 @@ export async function listDeliveredClassesForMonth(
     // Single-field queries only (zero composite indexes!)
     const q =
       viewer.role === 'coach'
-        ? query(collection(db, 'deliveredClasses'), where('coachId', '==', viewer.uid), limit(150))
+        ? query(
+            collection(db, 'deliveredClasses'),
+            where('coachId', '==', getCoachIdForUser(viewer)),
+            limit(150)
+          )
         : query(collection(db, 'deliveredClasses'), where('monthKey', '==', monthKey), limit(250));
 
     const snap = await getDocs(q);
@@ -554,7 +558,11 @@ export async function listAdvances(
   try {
     const q =
       viewer.role === 'coach'
-        ? query(collection(db, 'advances'), where('employeeUid', '==', viewer.uid), limit(100))
+        ? query(
+            collection(db, 'advances'),
+            where('employeeUid', '==', getCoachIdForUser(viewer)),
+            limit(100)
+          )
         : options.employeeUid && options.employeeUid !== 'all'
           ? query(collection(db, 'advances'), where('employeeUid', '==', options.employeeUid), limit(100))
           : query(collection(db, 'advances'), limit(200));
@@ -822,16 +830,17 @@ export async function loadPayrollWorkspaceAdminOnly(
     const employeeMap = new Map<string, EmployeePayrollCandidate>();
 
     const registerUser = (u: UserAccount, role: 'coach' | 'staff') => {
-      const coachProf = role === 'coach' ? coachProfilesMap.get(u.uid) : undefined;
-      const comp = compMap.get(u.uid) ?? null;
+      const entityId = role === 'coach' ? getCoachIdForUser(u) : u.uid;
+      const coachProf = role === 'coach' ? coachProfilesMap.get(entityId) : undefined;
+      const comp = compMap.get(entityId) ?? null;
       const activeAssignedMembersCount =
         role === 'coach'
-          ? activeMembersByCoach.get(u.uid) ?? 0
+          ? activeMembersByCoach.get(entityId) ?? 0
           : 0;
-      const deliveredSessionsCount = role === 'coach' ? deliveredCountByCoach.get(u.uid) ?? 0 : 0;
+      const deliveredSessionsCount = role === 'coach' ? deliveredCountByCoach.get(entityId) ?? 0 : 0;
 
       const empAdvances = advances.filter(
-        (a) => a.employeeUid === u.uid && a.status === 'active' && a.remainingEgp > 0
+        (a) => a.employeeUid === entityId && a.status === 'active' && a.remainingEgp > 0
       );
       const totalRemainingAdvanceEgp = empAdvances.reduce((s, a) => s + a.remainingEgp, 0);
       const scheduledAdvanceDeductionEgp = empAdvances.reduce(
@@ -839,8 +848,8 @@ export async function loadPayrollWorkspaceAdminOnly(
         0
       );
 
-      employeeMap.set(u.uid, {
-        uid: u.uid,
+      employeeMap.set(entityId, {
+        uid: entityId,
         fullName: coachProf?.fullName || u.fullName || u.username,
         role,
         phone: coachProf?.phone || u.phone || '',
@@ -1475,16 +1484,17 @@ export async function loadCoachOwnEarningsStatement(
     throw new Error('هذه الصفحة مخصصة لعرض كشف مستحقات المدرب الخاصة فقط.');
   }
 
+  const coachEntityId = getCoachIdForUser(coachUser);
   try {
     const [itemsSnap, advancesSnap, deliveredSnap] = await Promise.all([
       getDocs(
-        query(collection(db, 'payrollItems'), where('employeeUid', '==', coachUser.uid), limit(60))
+        query(collection(db, 'payrollItems'), where('employeeUid', '==', coachEntityId), limit(60))
       ),
       getDocs(
-        query(collection(db, 'advances'), where('employeeUid', '==', coachUser.uid), limit(60))
+        query(collection(db, 'advances'), where('employeeUid', '==', coachEntityId), limit(60))
       ),
       getDocs(
-        query(collection(db, 'deliveredClasses'), where('coachId', '==', coachUser.uid), limit(120))
+        query(collection(db, 'deliveredClasses'), where('coachId', '==', coachEntityId), limit(120))
       ),
     ]);
 

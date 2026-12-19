@@ -19,7 +19,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import type { UserAccount } from '../types/auth';
+import { getMemberIdForUser, type UserAccount } from '../types/auth';
 import {
   POINTS_VALIDATION_LIMITS,
   REWARD_TYPE_LABELS_AR,
@@ -359,6 +359,7 @@ export async function requestRewardRedemption(
 
   const todayKey = getCairoTodayKey();
   const monthKey = todayKey.slice(0, 7);
+  const memberId = getMemberIdForUser(trainee);
 
   // Enforce monthly per-member redemption limit before transaction
   if (reward.monthlyLimit > 0) {
@@ -366,7 +367,7 @@ export async function requestRewardRedemption(
       const existingSnap = await getDocs(
         query(
           collection(db, 'rewardRedemptions'),
-          where('memberId', '==', trainee.uid),
+          where('memberId', '==', memberId),
           where('monthKey', '==', monthKey),
           limit(100)
         )
@@ -389,7 +390,7 @@ export async function requestRewardRedemption(
   }
 
   const rewardRef = doc(db, 'rewards', reward.id);
-  const summaryRef = doc(db, 'memberPointsSummary', trainee.uid);
+  const summaryRef = doc(db, 'memberPointsSummary', memberId);
   const redemptionRef = doc(collection(db, 'rewardRedemptions'));
   const ledgerId = `redeem_${redemptionRef.id}`;
   const ledgerRef = doc(db, 'pointsLedger', ledgerId);
@@ -423,7 +424,7 @@ export async function requestRewardRedemption(
 
       tx.set(redemptionRef, {
         id: redemptionRef.id,
-        memberId: trainee.uid,
+        memberId,
         memberName: trainee.fullName || trainee.username,
         rewardId: liveReward.id,
         rewardName: liveReward.name,
@@ -445,7 +446,7 @@ export async function requestRewardRedemption(
 
       tx.set(ledgerRef, {
         id: ledgerId,
-        memberId: trainee.uid,
+        memberId,
         memberName: trainee.fullName || trainee.username,
         type: 'redeem_reserve',
         points: -liveReward.pointsCost,
@@ -509,7 +510,7 @@ export async function listRewardRedemptions(
 ): Promise<RewardRedemptionRecord[]> {
   assertActiveUser(viewer);
   const isAdminOrStaff = viewer.role === 'admin' || viewer.role === 'staff';
-  const targetMemberId = isAdminOrStaff ? options.memberId : viewer.uid;
+  const targetMemberId = isAdminOrStaff ? options.memberId : getMemberIdForUser(viewer);
 
   const constraints: QueryConstraint[] = [];
   if (targetMemberId) {
@@ -567,6 +568,11 @@ export async function approveRewardRedemption(
   const todayKey = getCairoTodayKey();
   const redemptionRef = doc(db, 'rewardRedemptions', redemption.id);
   const rewardRef = doc(db, 'rewards', redemption.rewardId);
+  const memberSnap = await getDoc(doc(db, 'members', redemption.memberId)).catch(() => null);
+  const recipientUid =
+    memberSnap && memberSnap.exists()
+      ? ((memberSnap.data() as { userUid?: string }).userUid || redemption.memberId)
+      : redemption.memberId;
   const voucherRef = doc(collection(db, 'vouchers'));
   const auditRef = doc(collection(db, 'auditLogs'));
   const code = generateVoucherCode();
@@ -634,7 +640,7 @@ export async function approveRewardRedemption(
         doc(db, 'notifications', notifId),
         buildNotificationDocData({
           id: notifId,
-          recipientUid: liveRed.memberId,
+          recipientUid,
           recipientRole: 'trainee',
           sender: actor,
           type: 'reward_status',
@@ -712,6 +718,11 @@ export async function rejectRewardRedemption(
   const refundLedgerId = `refund_${redemption.id}`;
   const refundLedgerRef = doc(db, 'pointsLedger', refundLedgerId);
   const summaryRef = doc(db, 'memberPointsSummary', redemption.memberId);
+  const memberSnap = await getDoc(doc(db, 'members', redemption.memberId)).catch(() => null);
+  const recipientUid =
+    memberSnap && memberSnap.exists()
+      ? ((memberSnap.data() as { userUid?: string }).userUid || redemption.memberId)
+      : redemption.memberId;
   const auditRef = doc(collection(db, 'auditLogs'));
 
   try {
@@ -769,7 +780,7 @@ export async function rejectRewardRedemption(
         doc(db, 'notifications', notifId),
         buildNotificationDocData({
           id: notifId,
-          recipientUid: liveRed.memberId,
+          recipientUid,
           recipientRole: 'trainee',
           sender: actor,
           type: 'reward_status',
@@ -817,7 +828,7 @@ export async function listVouchers(
 ): Promise<VoucherRecord[]> {
   assertActiveUser(viewer);
   const isAdminOrStaff = viewer.role === 'admin' || viewer.role === 'staff';
-  const targetMemberId = isAdminOrStaff ? options.memberId : viewer.uid;
+  const targetMemberId = isAdminOrStaff ? options.memberId : getMemberIdForUser(viewer);
 
   const constraints: QueryConstraint[] = [];
   if (targetMemberId) {
@@ -1022,8 +1033,9 @@ export async function ensureExpiringVoucherNotificationsForTrainee(
 ): Promise<number> {
   if (!trainee.active) return 0;
   const todayKey = getCairoTodayKey();
+  const memberId = getMemberIdForUser(trainee);
   const candidates = vouchers
-    .filter((v) => v.memberId === trainee.uid && v.status === 'active')
+    .filter((v) => v.memberId === memberId && v.status === 'active')
     .map((v) => ({ voucher: v, daysLeft: isVoucherExpiringSoon(v, todayKey) }))
     .filter((item): item is { voucher: VoucherRecord; daysLeft: number } => item.daysLeft !== null)
     .slice(0, 5);

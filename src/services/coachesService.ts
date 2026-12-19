@@ -40,6 +40,7 @@ import {
   type MemberProfile,
 } from '../types/gym';
 import {
+  EMAIL_LOGIN_SENTINEL_AUTH_EMAIL,
   generateInternalAuthEmail,
   hashPhoneLookup,
   hashUsernameLookup,
@@ -444,10 +445,15 @@ export async function listUnlinkedCoachAccounts(): Promise<UserAccount[]> {
       getDocs(query(collection(db, 'coaches'), limit(300))),
     ]);
 
-    const linkedIds = new Set(coachesSnap.docs.map((d) => d.id));
+    const linkedIds = new Set<string>();
+    coachesSnap.docs.forEach((d) => {
+      linkedIds.add(d.id);
+      const userUid = (d.data() as { userUid?: string }).userUid;
+      if (userUid) linkedIds.add(userUid);
+    });
     const unlinked = usersSnap.docs
       .map((d) => d.data() as UserAccount)
-      .filter((u) => u.active && !linkedIds.has(u.uid));
+      .filter((u) => u.active && !u.coachId && !linkedIds.has(u.uid));
 
     unlinked.sort((a, b) => a.fullName.localeCompare(b.fullName, 'ar'));
     return unlinked;
@@ -610,9 +616,10 @@ export async function createCoachProfileWithOptionalAccount(
 
   let targetUid = '';
   let username = '';
-  let effectivePhone = clean.phone;
+  const effectivePhone = clean.phone;
   let createdNewAuthAccount = false;
   let authEmail = '';
+  let loginIndexAuthEmail = '';
   let uHash = '';
   let pHash = '';
   let recoveryEmail = '';
@@ -673,7 +680,10 @@ export async function createCoachProfileWithOptionalAccount(
       throw new Error('رقم الهاتف مسجّل بالفعل لحساب آخر.');
     }
 
-    authEmail = generateInternalAuthEmail();
+    // Store real email in Auth when provided so password reset emails work natively on Spark plan;
+    // keep loginIndex non-PII using sentinel email for email-enabled accounts.
+    authEmail = recoveryEmail || generateInternalAuthEmail();
+    loginIndexAuthEmail = recoveryEmail ? EMAIL_LOGIN_SENTINEL_AUTH_EMAIL : authEmail;
     const secondaryName = `lsg-create-coach-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const secondaryApp = initializeApp(firebaseConfig, secondaryName);
     const secondaryAuth = getAuth(secondaryApp);
@@ -683,6 +693,12 @@ export async function createCoachProfileWithOptionalAccount(
       const cred = await createUserWithEmailAndPassword(secondaryAuth, authEmail, password);
       targetUid = cred.user.uid;
       createdNewAuthAccount = true;
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/email-already-in-use') {
+        throw new Error('البريد الإلكتروني مستخدم بالفعل لحساب آخر. يرجى استخدام بريد آخر أو ترك الحقل فارغاً.');
+      }
+      throw err;
     } finally {
       await signOut(secondaryAuth).catch(() => undefined);
       await deleteApp(secondaryApp).catch(() => undefined);
@@ -710,7 +726,9 @@ export async function createCoachProfileWithOptionalAccount(
       recoveryEmail,
       photoUrl: clean.photoUrl,
       assignedCoachId: '',
-      mustChangePassword: Boolean(input.mustChangePassword),
+      coachId: targetUid,
+      mustChangePassword:
+        input.mustChangePassword !== undefined ? Boolean(input.mustChangePassword) : true,
       leaderboardOptIn: false,
       notes: '',
       createdAt: now,
@@ -719,13 +737,13 @@ export async function createCoachProfileWithOptionalAccount(
     });
 
     batch.set(doc(db, 'loginIndex', uHash), {
-      authEmail,
+      authEmail: loginIndexAuthEmail,
       lookupType: 'username',
       updatedAt: now,
     });
 
     batch.set(doc(db, 'loginIndex', pHash), {
-      authEmail,
+      authEmail: loginIndexAuthEmail,
       lookupType: 'phone',
       updatedAt: now,
     });

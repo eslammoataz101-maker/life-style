@@ -12,6 +12,7 @@ export type AuditAction =
   | 'PASSWORD_RESET_SENT'
   | 'PASSWORD_CHANGE_FORCED'
   | 'PASSWORD_CHANGED'
+  | 'LOGIN_REISSUED'
   | 'SETTINGS_UPDATED'
   | 'SPORT_CREATED'
   | 'SPORT_UPDATED'
@@ -102,11 +103,27 @@ export interface UserAccount {
   photoUrl: string;
   assignedCoachId: string;
   mustChangePassword: boolean;
+  passwordChangedAt?: Timestamp | null;
+  memberId?: string;
+  coachId?: string;
+  replacedByUid?: string;
   leaderboardOptIn: boolean;
   notes: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
   createdBy: string;
+}
+
+export function getMemberIdForUser(
+  user: Pick<UserAccount, 'uid' | 'memberId'>
+): string {
+  return user.memberId && user.memberId.trim() ? user.memberId.trim() : user.uid;
+}
+
+export function getCoachIdForUser(
+  user: Pick<UserAccount, 'uid' | 'coachId'>
+): string {
+  return user.coachId && user.coachId.trim() ? user.coachId.trim() : user.uid;
 }
 
 export type ExpiredCheckInMode = 'block' | 'allow_with_warning';
@@ -303,6 +320,7 @@ export const AUDIT_ACTION_LABELS_AR: Record<AuditAction, string> = {
   PASSWORD_RESET_SENT: 'إرسال رابط إعادة تعيين كلمة المرور',
   PASSWORD_CHANGE_FORCED: 'إلزام تغيير كلمة المرور عند الدخول القادم',
   PASSWORD_CHANGED: 'تغيير كلمة المرور',
+  LOGIN_REISSUED: 'إصدار بيانات دخول جديدة وإعادة ربط ملف العضو',
   SETTINGS_UPDATED: 'تحديث إعدادات النادي',
   SPORT_CREATED: 'إضافة نشاط رياضي جديد',
   SPORT_UPDATED: 'تعديل بيانات نشاط رياضي',

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, Check, Users, X } from 'lucide-react';
 import { listCoachesForSelection } from '../services/authService';
 import { createSportAsAdmin, updateSportAsAdmin } from '../services/sportsService';
-import type { UserAccount } from '../types/auth';
+import { getCoachIdForUser, type UserAccount } from '../types/auth';
 import {
   SPORT_COLOR_SWATCHES,
   SPORT_ICON_OPTIONS,
@@ -100,7 +100,7 @@ export const SportModal: React.FC<SportModalProps> = ({
       });
     }
     const coachLookup = new Map<string, string>(
-      coaches.map((c) => [c.uid, c.fullName])
+      coaches.map((c) => [getCoachIdForUser(c), c.fullName])
     );
 
     const defaultCoaches = selectedCoachIds
@@ -329,7 +329,8 @@ export const SportModal: React.FC<SportModalProps> = ({
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-1">
                   {coaches.map((coach) => {
-                    const checked = selectedCoachIds.includes(coach.uid);
+                    const coachEntityId = getCoachIdForUser(coach);
+                    const checked = selectedCoachIds.includes(coachEntityId);
                     return (
                       <label
                         key={coach.uid}
@@ -342,7 +343,7 @@ export const SportModal: React.FC<SportModalProps> = ({
                         <input
                           type="checkbox"
                           checked={checked}
-                          onChange={() => toggleCoach(coach.uid)}
+                          onChange={() => toggleCoach(coachEntityId)}
                           className="w-4 h-4 rounded accent-[#C9A84C] shrink-0"
                         />
                         <span className="text-xs font-semibold truncate">{coach.fullName}</span>

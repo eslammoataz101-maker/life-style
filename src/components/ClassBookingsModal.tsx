@@ -22,7 +22,11 @@ import {
   markClassBookingAttendanceByCoachOrStaff,
   promoteWaitlistedBooking,
 } from '../services/scheduleService';
-import type { UserAccount } from '../types/auth';
+import {
+  getCoachIdForUser,
+  getMemberIdForUser,
+  type UserAccount,
+} from '../types/auth';
 import {
   CLASS_VALIDATION_LIMITS,
   WEEKDAY_LABEL_MAP,
@@ -49,7 +53,9 @@ export const ClassBookingsModal: React.FC<ClassBookingsModalProps> = ({
   onChanged,
 }) => {
   const isAdminOrStaff = currentUser.role === 'admin' || currentUser.role === 'staff';
-  const isOwningCoach = currentUser.role === 'coach' && gymClass.coachId === currentUser.uid;
+  const myCoachId = getCoachIdForUser(currentUser);
+  const myMemberId = getMemberIdForUser(currentUser);
+  const isOwningCoach = currentUser.role === 'coach' && gymClass.coachId === myCoachId;
   const canMarkAttendance = isAdminOrStaff || isOwningCoach;
   const isTrainee = currentUser.role === 'trainee';
 
@@ -129,7 +135,7 @@ export const ClassBookingsModal: React.FC<ClassBookingsModalProps> = ({
         .sort((a, b) => a.waitlistPosition - b.waitlistPosition);
       const cancelled = bookings.filter((b) => b.status === 'cancelled');
       const own = bookings.find(
-        (b) => b.memberId === currentUser.uid && (b.status === 'booked' || b.status === 'waitlisted')
+        (b) => b.memberId === myMemberId && (b.status === 'booked' || b.status === 'waitlisted')
       );
       return {
         bookedList: booked,
@@ -139,7 +145,7 @@ export const ClassBookingsModal: React.FC<ClassBookingsModalProps> = ({
         cancelledList: cancelled,
         myActiveBooking: own ?? null,
       };
-    }, [bookings, currentUser.uid]);
+    }, [bookings, myMemberId]);
 
   const liveBookedCount =
     isAdminOrStaff || isOwningCoach

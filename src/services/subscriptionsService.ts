@@ -20,7 +20,11 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import type { UserAccount } from '../types/auth';
+import {
+  getCoachIdForUser,
+  getMemberIdForUser,
+  type UserAccount,
+} from '../types/auth';
 import {
   PAYMENT_METHOD_LABELS_AR,
   SUBSCRIPTION_VALIDATION_LIMITS,
@@ -267,9 +271,9 @@ export async function listSubscriptionsPaginated(
 
   const constraints: QueryConstraint[] = [];
   if (viewer.role === 'coach') {
-    constraints.push(where('assignedCoachId', '==', viewer.uid));
+    constraints.push(where('assignedCoachId', '==', getCoachIdForUser(viewer)));
   } else if (viewer.role === 'trainee') {
-    constraints.push(where('memberId', '==', viewer.uid));
+    constraints.push(where('memberId', '==', getMemberIdForUser(viewer)));
   } else {
     constraints.push(orderBy('createdAt', 'desc'));
   }
@@ -358,9 +362,9 @@ export async function searchSubscriptionsGlobal(
 
   const baseConstraints: QueryConstraint[] =
     viewer.role === 'coach'
-      ? [where('assignedCoachId', '==', viewer.uid)]
+      ? [where('assignedCoachId', '==', getCoachIdForUser(viewer))]
       : viewer.role === 'trainee'
-        ? [where('memberId', '==', viewer.uid)]
+        ? [where('memberId', '==', getMemberIdForUser(viewer))]
         : [orderBy('createdAt', 'desc')];
 
   try {
@@ -473,7 +477,7 @@ export async function listPaymentsPaginated(
 
   const constraints: QueryConstraint[] =
     viewer.role === 'trainee'
-      ? [where('memberId', '==', viewer.uid)]
+      ? [where('memberId', '==', getMemberIdForUser(viewer))]
       : [orderBy('createdAt', 'desc')];
 
   const needsClientFilter =
@@ -581,7 +585,7 @@ export async function searchPaymentsGlobal(
 
   const baseConstraints: QueryConstraint[] =
     viewer.role === 'trainee'
-      ? [where('memberId', '==', viewer.uid)]
+      ? [where('memberId', '==', getMemberIdForUser(viewer))]
       : [orderBy('createdAt', 'desc')];
 
   try {

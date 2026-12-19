@@ -2,11 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { AlertCircle, Eye, EyeOff, RefreshCw, X } from 'lucide-react';
 import {
   createAccountAsAdmin,
-  hasCloudFunctionsConfigured,
   listCoachesForSelection,
   updateAccountAsAdmin,
 } from '../services/authService';
-import { ROLE_LABELS_AR, type UserAccount, type UserRole } from '../types/auth';
+import { getCoachIdForUser, ROLE_LABELS_AR, type UserAccount, type UserRole } from '../types/auth';
 import { translateFirebaseAuthError } from '../utils/validation';
 
 interface AccountModalProps {
@@ -33,7 +32,6 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 }) => {
   const isEditing = Boolean(editingUser);
   const isEditingSelf = editingUser?.uid === adminProfile.uid;
-  const functionsReady = hasCloudFunctionsConfigured();
 
   const [fullName, setFullName] = useState(editingUser?.fullName ?? '');
   const [username, setUsername] = useState(editingUser?.username ?? '');
@@ -44,7 +42,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [mustChangePassword, setMustChangePassword] = useState(
-    editingUser ? editingUser.mustChangePassword : functionsReady
+    editingUser ? editingUser.mustChangePassword : true
   );
   const [notes, setNotes] = useState(editingUser?.notes ?? '');
   const [coaches, setCoaches] = useState<UserAccount[]>([]);
@@ -224,11 +222,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3 text-sm text-white focus:border-[#C9A84C] focus:outline-none"
                 >
                   <option value="">بدون مدرب معيّن حالياً</option>
-                  {coaches.map((c) => (
-                    <option key={c.uid} value={c.uid}>
-                      {c.fullName} ({c.username})
-                    </option>
-                  ))}
+                  {coaches.map((c) => {
+                    const coachEntityId = getCoachIdForUser(c);
+                    return (
+                      <option key={c.uid} value={coachEntityId}>
+                        {c.fullName} ({c.username})
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
             )}
@@ -274,7 +275,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   </button>
                 </div>
                 <p className="text-xs text-zinc-500">
-                  إنشاء الحساب يتم عبر جلسة معزولة ولا يؤدي لتسجيل خروجك كمدير، مع استخدام معرف داخلي مشفّر لا يكشف البريد الخاص.
+                  إنشاء الحساب يتم عبر جلسة معزولة دون تسجيل خروجك كمدير. عند إضافة بريد إلكتروني، يمكن للمستخدم استلام رابط إعادة تعيين كلمة المرور مباشرة.
                 </p>
               </div>
             )}
@@ -305,11 +306,9 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   />
                   <span>إلزام المستخدم بتغيير كلمة المرور عند الدخول القادم</span>
                 </label>
-                {!functionsReady && (
-                  <p className="text-[11px] text-zinc-500 pr-6 leading-relaxed">
-                    ملاحظة أمان: فك هذا القيد محمي بقواعد Firestore (لا يمكن للمستخدم إزالته بنفسه)، ويُزال تلقائياً عند نشر دالة الخادم أو يدوياً من لوحة المدير.
-                  </p>
-                )}
+                <p className="text-[11px] text-zinc-500 pr-6 leading-relaxed">
+                  يُطلب من المستخدم تعيين كلمة مرور خاصة فور دخوله الأول، ويُزال القيد تلقائياً بعد إتمام التغيير.
+                </p>
               </div>
             )}
 

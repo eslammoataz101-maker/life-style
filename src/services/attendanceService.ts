@@ -20,6 +20,8 @@ import {
   OperationType,
 } from '../lib/firebase';
 import {
+  getCoachIdForUser,
+  getMemberIdForUser,
   resolveSystemSettings,
   type SystemSettings,
   type UserAccount,
@@ -1025,7 +1027,8 @@ export async function recordTraineeQrCheckIn(
     );
   }
 
-  const memberSnap = await getDoc(doc(db, 'members', trainee.uid));
+  const memberId = getMemberIdForUser(trainee);
+  const memberSnap = await getDoc(doc(db, 'members', memberId));
   if (!memberSnap.exists()) {
     throw new Error('لم يتم العثور على ملف عضويتك بعد. يرجى مراجعة الاستقبال.');
   }
@@ -1201,7 +1204,7 @@ export async function recordTraineeQrCheckIn(
     actorName: traineeName,
     actorRole: trainee.role,
     action: 'ATTENDANCE_CHECKED_IN',
-    targetUid: trainee.uid,
+    targetUid: member.id,
     targetLabel: member.fullName,
     details: `تسجيل حضور ذاتي عبر QR الاستقبال${sessionDeducted ? ` (خصم حصة — المتبقي ${remainingSessionsAfter})` : ''}${bookedNote}`,
     createdAt: serverTimestamp(),
@@ -1417,7 +1420,9 @@ export async function recordSelfQrCheckOut(
     );
   }
 
-  const openVisit = await getOpenVisitForMember(subject.uid);
+  const subjectEntityId =
+    subject.role === 'trainee' ? getMemberIdForUser(subject) : subject.uid;
+  const openVisit = await getOpenVisitForMember(subjectEntityId);
   if (!openVisit || openVisit.status !== 'open') {
     throw new Error(
       subject.role === 'trainee'
@@ -1432,7 +1437,7 @@ export async function recordSelfQrCheckOut(
 
   const batch = writeBatch(db);
 
-  batch.update(doc(db, 'openVisits', subject.uid), {
+  batch.update(doc(db, 'openVisits', subjectEntityId), {
     status: 'closed',
     checkOutAt: serverTimestamp(),
     lastQrCode: code,
@@ -1473,7 +1478,7 @@ export async function recordSelfQrCheckOut(
     actorName,
     actorRole: subject.role,
     action: 'ATTENDANCE_CHECKED_OUT',
-    targetUid: subject.uid,
+    targetUid: subjectEntityId,
     targetLabel: openVisit.subjectName || actorName,
     details:
       subject.role === 'trainee'
@@ -2291,8 +2296,9 @@ export async function listAttendanceRecords(
     let fromCache = false;
 
     if (viewer.role === 'trainee' || options.onlyOwnShifts) {
+      const targetEntityId = options.onlyOwnShifts ? viewer.uid : getMemberIdForUser(viewer);
       const snap = await getDocs(
-        query(collection(db, 'attendance'), where('memberId', '==', viewer.uid), limit(150))
+        query(collection(db, 'attendance'), where('memberId', '==', targetEntityId), limit(150))
       );
       fromCache = snap.metadata.fromCache;
       snap.docs.forEach((d) => {
@@ -2303,8 +2309,9 @@ export async function listAttendanceRecords(
         });
       });
     } else if (viewer.role === 'coach') {
+      const coachEntityId = getCoachIdForUser(viewer);
       const [traineesSnap, ownShiftSnap] = await Promise.all([
-        getDocs(query(collection(db, 'attendance'), where('assignedCoachId', '==', viewer.uid), limit(150))),
+        getDocs(query(collection(db, 'attendance'), where('assignedCoachId', '==', coachEntityId), limit(150))),
         getDocs(query(collection(db, 'attendance'), where('memberId', '==', viewer.uid), limit(100))),
       ]);
       fromCache = traineesSnap.metadata.fromCache || ownShiftSnap.metadata.fromCache;
@@ -2436,9 +2443,9 @@ export async function listWorkoutPlansForViewer(
   try {
     let constraints: QueryConstraint[];
     if (viewer.role === 'trainee') {
-      constraints = [where('memberId', '==', viewer.uid), limit(30)];
+      constraints = [where('memberId', '==', getMemberIdForUser(viewer)), limit(30)];
     } else if (viewer.role === 'coach') {
-      constraints = [where('coachId', '==', viewer.uid), limit(100)];
+      constraints = [where('coachId', '==', getCoachIdForUser(viewer)), limit(100)];
     } else if (memberIdFilter) {
       constraints = [where('memberId', '==', memberIdFilter), limit(50)];
     } else {
@@ -2588,7 +2595,7 @@ export async function listWorkoutCompletionsForDate(
   memberId: string,
   dateKey: string = getCairoTodayKey()
 ): Promise<Record<string, number[]>> {
-  if (viewer.role === 'trainee' && viewer.uid !== memberId) {
+  if (viewer.role === 'trainee' && getMemberIdForUser(viewer) !== memberId) {
     return {};
   }
   try {
@@ -2618,7 +2625,7 @@ export async function toggleWorkoutExerciseCompletion(
     currentIndices: number[];
   }
 ): Promise<{ completedIndices: number[]; queuedOffline: boolean }> {
-  if (actor.uid !== input.memberId) {
+  if (getMemberIdForUser(actor) !== input.memberId) {
     throw new Error('يمكن للمتدرب فقط تعليم تمارينه اليومية.');
   }
   if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(input.dateKey)) {
@@ -2691,6 +2698,7 @@ export async function loadTraineePortalData(
   trainee: UserAccount
 ): Promise<TraineePortalSnapshot> {
   const { todayKey, dayOfWeek } = getCairoNowParts();
+  const memberId = getMemberIdForUser(trainee);
 
   const [
     memberSnap,
@@ -2706,18 +2714,18 @@ export async function loadTraineePortalData(
     plans,
     todayCompletions,
   ] = await Promise.all([
-    getDoc(doc(db, 'members', trainee.uid)),
-    getOpenVisitForMember(trainee.uid),
-    listMemberSubscriptionsReadOnly(trainee, trainee.uid).catch(() => [] as MemberSubscriptionRecord[]),
-    getDocs(query(collection(db, 'payments'), where('memberId', '==', trainee.uid), limit(40))),
-    listMemberInstallmentsReadOnly(trainee, trainee.uid).catch(() => [] as InstallmentRecord[]),
-    getDocs(query(collection(db, 'bookings'), where('memberId', '==', trainee.uid), limit(40))),
+    getDoc(doc(db, 'members', memberId)),
+    getOpenVisitForMember(memberId),
+    listMemberSubscriptionsReadOnly(trainee, memberId).catch(() => [] as MemberSubscriptionRecord[]),
+    getDocs(query(collection(db, 'payments'), where('memberId', '==', memberId), limit(40))),
+    listMemberInstallmentsReadOnly(trainee, memberId).catch(() => [] as InstallmentRecord[]),
+    getDocs(query(collection(db, 'bookings'), where('memberId', '==', memberId), limit(40))),
     listWeeklyClasses(trainee, false).catch(() => [] as GymClass[]),
     listSportsForSelection(trainee, true).catch(() => [] as SportActivity[]),
-    listMemberMeasurements(trainee.uid).catch(() => [] as BodyMeasurement[]),
+    listMemberMeasurements(memberId).catch(() => [] as BodyMeasurement[]),
     listAttendanceRecords(trainee, { maxItems: 150 }),
     listWorkoutPlansForViewer(trainee),
-    listWorkoutCompletionsForDate(trainee, trainee.uid, todayKey),
+    listWorkoutCompletionsForDate(trainee, memberId, todayKey),
   ]);
 
   const member = memberSnap.exists()
@@ -2849,13 +2857,13 @@ export async function listCoachDayClassFeed(
     return { dateKey, validShiftRecord: null, items: [] };
   }
 
-  const targetCoachId = actor.uid;
+  const targetCoachId = actor.role === 'coach' ? getCoachIdForUser(actor) : actor.uid;
   const targetDayOfWeek = getCairoDayOfWeekForDateKey(dateKey);
 
   try {
     const [allClasses, attSnap, deliveredSnap] = await Promise.all([
       listWeeklyClasses(actor, false),
-      getDocs(query(collection(db, 'attendance'), where('memberId', '==', targetCoachId), limit(60))),
+      getDocs(query(collection(db, 'attendance'), where('memberId', '==', actor.uid), limit(60))),
       getDocs(query(collection(db, 'deliveredClasses'), where('coachId', '==', targetCoachId), limit(100))),
     ]);
 
@@ -2933,10 +2941,11 @@ export async function confirmAttendanceDeliveredClass(
     notes?: string;
   }
 ): Promise<{ record: DeliveredClassRecord; queuedOffline: boolean }> {
+  const actorCoachId = actor.role === 'coach' ? getCoachIdForUser(actor) : '';
   if (
     actor.role !== 'admin' &&
     actor.role !== 'staff' &&
-    !(actor.role === 'coach' && actor.uid === input.coachId)
+    !(actor.role === 'coach' && (actor.uid === input.coachId || actorCoachId === input.coachId))
   ) {
     throw new Error('لا تملك صلاحية توثيق هذه الحصة.');
   }
@@ -2944,7 +2953,7 @@ export async function confirmAttendanceDeliveredClass(
   const { coachId, coachName, gymClass, sessionDate, attendanceRecord } = input;
   if (
     attendanceRecord.status !== 'valid' ||
-    attendanceRecord.memberId !== coachId ||
+    (attendanceRecord.memberId !== coachId && attendanceRecord.memberId !== actor.uid) ||
     attendanceRecord.checkInDate !== sessionDate ||
     attendanceRecord.subjectRole !== 'coach'
   ) {

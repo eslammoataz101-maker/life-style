@@ -17,7 +17,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import type { UserAccount } from '../types/auth';
+import { getMemberIdForUser, type UserAccount } from '../types/auth';
 import {
   EXERCISE_VALIDATION_LIMITS,
   MUSCLE_GROUP_LABELS_AR,
@@ -498,12 +498,13 @@ export async function syncOwnLeaderboardEntry(
   }
 ): Promise<LeaderboardEntry> {
   const monthKey = getCairoTodayKey().slice(0, 7);
+  const memberId = getMemberIdForUser(user);
 
   // Read verified points summary & existing goal preference so client sync never violates summary caps
   const [summarySnap, existingEntrySnap] = await Promise.all([
-    getDoc(doc(db, 'memberPointsSummary', user.uid)).catch(() => null),
+    getDoc(doc(db, 'memberPointsSummary', memberId)).catch(() => null),
     stats.monthlyGoalVisits === undefined
-      ? getDoc(doc(db, 'leaderboardEntries', user.uid)).catch(() => null)
+      ? getDoc(doc(db, 'leaderboardEntries', memberId)).catch(() => null)
       : Promise.resolve(null),
   ]);
 
@@ -554,7 +555,7 @@ export async function syncOwnLeaderboardEntry(
 
   const displayName = getLeaderboardDisplayName(user.fullName, user.username);
   const payload = {
-    memberId: user.uid,
+    memberId,
     displayName,
     photoUrl: user.photoUrl || '',
     optedIn: Boolean(stats.optedIn),
@@ -573,18 +574,18 @@ export async function syncOwnLeaderboardEntry(
 
   try {
     const batch = writeBatch(db);
-    batch.set(doc(db, 'leaderboardEntries', user.uid), payload);
+    batch.set(doc(db, 'leaderboardEntries', memberId), payload);
     await commitBatchWithSyncState(
       batch,
       OperationType.WRITE,
-      `leaderboardEntries/${user.uid}`
+      `leaderboardEntries/${memberId}`
     );
     return {
       ...payload,
       updatedAt: null,
     };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `leaderboardEntries/${user.uid}`);
+    handleFirestoreError(error, OperationType.WRITE, `leaderboardEntries/${memberId}`);
     throw error;
   }
 }

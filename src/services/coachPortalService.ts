@@ -18,7 +18,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import type { UserAccount } from '../types/auth';
+import { getCoachIdForUser, type UserAccount } from '../types/auth';
 import {
   ATTENDANCE_VALIDATION_LIMITS,
   NOTIFICATION_VALIDATION_LIMITS,
@@ -53,7 +53,7 @@ export async function listPlanTemplates(viewer: UserAccount): Promise<PlanTempla
   try {
     const constraints: QueryConstraint[] =
       viewer.role === 'coach'
-        ? [where('coachId', '==', viewer.uid), limit(100)]
+        ? [where('coachId', '==', getCoachIdForUser(viewer)), limit(100)]
         : [orderBy('updatedAt', 'desc'), limit(120)];
 
     const snap = await getDocs(query(collection(db, 'planTemplates'), ...constraints));
@@ -116,7 +116,8 @@ export async function savePlanTemplate(
     throw new Error('ملاحظات النظام الغذائي طويلة جداً (الحد الأقصى 2000 حرف).');
   }
 
-  const coachId = actor.role === 'coach' ? actor.uid : input.coachId || actor.uid;
+  const coachId =
+    actor.role === 'coach' ? getCoachIdForUser(actor) : input.coachId || actor.uid;
   const coachName =
     actor.role === 'coach'
       ? actor.fullName || actor.username
@@ -198,7 +199,10 @@ export async function archivePlanTemplate(
   actor: UserAccount,
   template: PlanTemplate
 ): Promise<{ queuedOffline: boolean }> {
-  if (actor.role !== 'admin' && !(actor.role === 'coach' && template.coachId === actor.uid)) {
+  if (
+    actor.role !== 'admin' &&
+    !(actor.role === 'coach' && template.coachId === getCoachIdForUser(actor))
+  ) {
     throw new Error('يمكنك أرشفة قوالبك الخاصة فقط.');
   }
 
@@ -228,7 +232,10 @@ export async function applyPlanTemplateToTrainee(
   member: MemberProfile,
   existingPlan?: WorkoutPlan | null
 ): Promise<{ plan: WorkoutPlan; queuedOffline: boolean }> {
-  if (actor.role !== 'admin' && !(actor.role === 'coach' && member.assignedCoachId === actor.uid)) {
+  if (
+    actor.role !== 'admin' &&
+    !(actor.role === 'coach' && member.assignedCoachId === getCoachIdForUser(actor))
+  ) {
     throw new Error('يمكنك تعيين الخطط للمتدربين المعيّنين لك فقط.');
   }
 
@@ -237,7 +244,8 @@ export async function applyPlanTemplateToTrainee(
     : doc(collection(db, 'workoutPlans'));
   const batch = writeBatch(db);
 
-  const coachId = actor.role === 'coach' ? actor.uid : template.coachId || actor.uid;
+  const coachId =
+    actor.role === 'coach' ? getCoachIdForUser(actor) : template.coachId || actor.uid;
   const coachName =
     actor.role === 'coach'
       ? actor.fullName || actor.username
@@ -426,7 +434,7 @@ async function fetchAssignedMembersForCoach(coach: UserAccount): Promise<MemberP
   try {
     const constraints: QueryConstraint[] =
       coach.role === 'coach'
-        ? [where('assignedCoachId', '==', coach.uid), limit(200)]
+        ? [where('assignedCoachId', '==', getCoachIdForUser(coach)), limit(200)]
         : [limit(200)];
     const snap = await getDocs(query(collection(db, 'members'), ...constraints));
     return snap.docs
@@ -485,8 +493,9 @@ export async function loadCoachPortalData(coach: UserAccount): Promise<CoachPort
       listCoachDayClassFeed(coach, todayKey),
     ]);
 
+  const coachEntityId = getCoachIdForUser(coach);
   const weekClasses = allClasses
-    .filter((c) => c.coachId === coach.uid)
+    .filter((c) => c.coachId === coachEntityId)
     .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startMinutes - b.startMinutes);
 
   const todayPlanCompletions = await fetchTodayCompletionsForPlans(workoutPlans, todayKey);

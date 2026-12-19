@@ -41,7 +41,7 @@ export const DIRTY_DOZEN_SECURITY_TESTS: SecurityTestCase[] = [
   },
   {
     id: 'DD-03',
-    name: 'Reject direct client clearing of mustChangePassword without verified server password change',
+    name: 'Reject clearing mustChangePassword without passwordChangedAt server timestamp',
     actor: 'traineeA',
     operation: 'update',
     path: '/users/traineeA',
@@ -1423,4 +1423,73 @@ export const DIRTY_DOZEN_SECURITY_TESTS: SecurityTestCase[] = [
     },
     expected: 'PERMISSION_DENIED',
   },
+
+  // Spark-Plan Self Password Completion & Login Reissue Security Tests
+  {
+    id: 'SPK-01',
+    name: 'Allow active user to clear own mustChangePassword from true to false with passwordChangedAt and updatedAt server timestamps only',
+    actor: 'traineeA',
+    operation: 'update',
+    path: '/users/traineeA',
+    payload: {
+      mustChangePassword: false,
+      passwordChangedAt: 'SERVER_TIMESTAMP',
+      updatedAt: 'SERVER_TIMESTAMP',
+    },
+    expected: 'ALLOWED',
+  },
+  {
+    id: 'SPK-02',
+    name: 'Reject clearing mustChangePassword if request also changes role, active, notes, or memberId',
+    actor: 'traineeA',
+    operation: 'update',
+    path: '/users/traineeA',
+    payload: {
+      mustChangePassword: false,
+      passwordChangedAt: 'SERVER_TIMESTAMP',
+      updatedAt: 'SERVER_TIMESTAMP',
+      role: 'admin',
+      notes: 'escalated',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 'SPK-03',
+    name: 'Reject non-admin setting mustChangePassword back from false to true on own user doc',
+    actor: 'traineeA',
+    operation: 'update',
+    path: '/users/traineeA',
+    payload: {
+      mustChangePassword: true,
+      passwordChangedAt: 'SERVER_TIMESTAMP',
+      updatedAt: 'SERVER_TIMESTAMP',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 'SPK-04',
+    name: 'Reject user clearing mustChangePassword on another user account document',
+    actor: 'traineeA',
+    operation: 'update',
+    path: '/users/traineeB',
+    payload: {
+      mustChangePassword: false,
+      passwordChangedAt: 'SERVER_TIMESTAMP',
+      updatedAt: 'SERVER_TIMESTAMP',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 'SPK-05',
+    name: 'Reject staff modifying member userUid relink field (login reissue is strictly Admin-only)',
+    actor: 'staff',
+    operation: 'update',
+    path: '/members/traineeA',
+    payload: {
+      userUid: 'newAuthUid123',
+      updatedAt: 'SERVER_TIMESTAMP',
+    },
+    expected: 'PERMISSION_DENIED',
+  },
 ];
+

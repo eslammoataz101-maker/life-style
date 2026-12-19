@@ -18,7 +18,11 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import type { UserAccount } from '../types/auth';
+import {
+  getCoachIdForUser,
+  getMemberIdForUser,
+  type UserAccount,
+} from '../types/auth';
 import {
   CLASS_VALIDATION_LIMITS,
   WEEKDAY_LABEL_MAP,
@@ -717,9 +721,9 @@ export async function listBookingsForWeek(
 ): Promise<ClassBooking[]> {
   const constraints: QueryConstraint[] = [];
   if (viewer.role === 'trainee') {
-    constraints.push(where('memberId', '==', viewer.uid));
+    constraints.push(where('memberId', '==', getMemberIdForUser(viewer)));
   } else if (viewer.role === 'coach') {
-    constraints.push(where('coachId', '==', viewer.uid));
+    constraints.push(where('coachId', '==', getCoachIdForUser(viewer)));
   } else {
     // Admin / Staff: query by sessionDate range
     constraints.push(where('sessionDate', '>=', weekStartKey));
@@ -747,9 +751,9 @@ export async function listBookingsForClassSession(
 ): Promise<ClassBooking[]> {
   const constraints: QueryConstraint[] = [];
   if (viewer.role === 'trainee') {
-    constraints.push(where('memberId', '==', viewer.uid));
+    constraints.push(where('memberId', '==', getMemberIdForUser(viewer)));
   } else if (viewer.role === 'coach') {
-    constraints.push(where('coachId', '==', viewer.uid));
+    constraints.push(where('coachId', '==', getCoachIdForUser(viewer)));
   } else {
     constraints.push(where('classId', '==', classId));
   }
@@ -797,7 +801,8 @@ export async function bookClassSession(
     throw new Error('هذه الحصة غير نشطة حالياً ولا يمكن الحجز بها.');
   }
 
-  const memberId = isAdminOrStaff && targetMember ? targetMember.id : actor.uid;
+  const memberId =
+    isAdminOrStaff && targetMember ? targetMember.id : getMemberIdForUser(actor);
   const memberName = (isAdminOrStaff && targetMember ? targetMember.fullName : actor.fullName).trim();
 
   if (!memberId || memberName.length < 2) {
@@ -942,7 +947,7 @@ export async function cancelClassBooking(
   cancelHoursCutoff: number = CLASS_VALIDATION_LIMITS.defaultBookingCancelHours
 ): Promise<{ promotedMemberName: string | null; queuedOffline: boolean }> {
   const isAdminOrStaff = actor.role === 'admin' || actor.role === 'staff';
-  if (!isAdminOrStaff && booking.memberId !== actor.uid) {
+  if (!isAdminOrStaff && booking.memberId !== getMemberIdForUser(actor)) {
     throw new Error('يمكنك إلغاء حجوزاتك الخاصة فقط.');
   }
   if (booking.status === 'cancelled') {
@@ -1033,14 +1038,24 @@ export async function cancelClassBooking(
         });
         nextWaitlist = Math.max(0, freshClass.waitlistCount - 1);
 
-        // Notify promoted trainee of confirmed booking
+        // Notify promoted trainee of confirmed booking (resolve active userUid if login was reissued)
         if (promoted.memberId) {
+          let promotedRecipientUid = promoted.memberId;
+          try {
+            const promotedMemberSnap = await getDoc(doc(db, 'members', promoted.memberId));
+            if (promotedMemberSnap.exists()) {
+              const userUid = String(promotedMemberSnap.data()?.userUid || '').trim();
+              if (userUid) promotedRecipientUid = userUid;
+            }
+          } catch {
+            // Fall back to memberId
+          }
           const promoNotifRef = doc(collection(db, 'notifications'));
           batch.set(
             promoNotifRef,
             buildNotificationDocData({
               id: promoNotifRef.id,
-              recipientUid: promoted.memberId,
+              recipientUid: promotedRecipientUid,
               recipientRole: 'trainee',
               sender: actor,
               type: 'class_change',
@@ -1075,21 +1090,33 @@ export async function cancelClassBooking(
     });
 
     if (booking.memberId && booking.memberId !== actor.uid) {
-      const cancelNotifRef = doc(collection(db, 'notifications'));
-      batch.set(
-        cancelNotifRef,
-        buildNotificationDocData({
-          id: cancelNotifRef.id,
-          recipientUid: booking.memberId,
-          recipientRole: 'trainee',
-          sender: actor,
-          type: 'class_change',
-          title: `تم إلغاء حجز حصة "${freshClass.title}"`,
-          body: `تم إلغاء حجزك لحصة "${freshClass.title}" بتاريخ ${booking.sessionDate}${cleanReason ? ` (السبب: ${cleanReason})` : ''}.`,
-          linkTab: 'schedule',
-          timestamp: now,
-        })
-      );
+      let cancelRecipientUid = booking.memberId;
+      try {
+        const memberSnap = await getDoc(doc(db, 'members', booking.memberId));
+        if (memberSnap.exists()) {
+          const userUid = String(memberSnap.data()?.userUid || '').trim();
+          if (userUid) cancelRecipientUid = userUid;
+        }
+      } catch {
+        // Fall back to memberId
+      }
+      if (cancelRecipientUid !== actor.uid) {
+        const cancelNotifRef = doc(collection(db, 'notifications'));
+        batch.set(
+          cancelNotifRef,
+          buildNotificationDocData({
+            id: cancelNotifRef.id,
+            recipientUid: cancelRecipientUid,
+            recipientRole: 'trainee',
+            sender: actor,
+            type: 'class_change',
+            title: `تم إلغاء حجز حصة "${freshClass.title}"`,
+            body: `تم إلغاء حجزك لحصة "${freshClass.title}" بتاريخ ${booking.sessionDate}${cleanReason ? ` (السبب: ${cleanReason})` : ''}.`,
+            linkTab: 'schedule',
+            timestamp: now,
+          })
+        );
+      }
     }
   }
 
@@ -1212,7 +1239,9 @@ export async function markClassBookingAttendanceByCoachOrStaff(
 ): Promise<{ queuedOffline: boolean }> {
   const isAdminOrStaff = actor.role === 'admin' || actor.role === 'staff';
   const isOwningCoach =
-    actor.role === 'coach' && gymClass.coachId === actor.uid && booking.coachId === actor.uid;
+    actor.role === 'coach' &&
+    gymClass.coachId === getCoachIdForUser(actor) &&
+    booking.coachId === getCoachIdForUser(actor);
 
   if (!isAdminOrStaff && !isOwningCoach) {
     throw new Error('تحديث حضور الحصة متاح لمدرب الحصة أو الإدارة والاستقبال فقط.');

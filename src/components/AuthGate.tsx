@@ -1,12 +1,14 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
   LogOut,
+  Mail,
   MapPin,
   MessageCircle,
   Phone,
@@ -21,12 +23,14 @@ import {
   bootstrapFirstAdmin,
   changeOwnPassword,
   loginWithIdentifier,
+  requestPasswordResetByEmail,
 } from '../services/authService';
 import { getPublicGymProfile } from '../services/joinRequestsService';
 import type { PublicGymProfile } from '../types/auth';
 import {
   buildWhatsAppUrl,
   isValidEgyptianPhone,
+  isValidEmail,
   toWesternDigits,
   translateFirebaseAuthError,
 } from '../utils/validation';
@@ -347,6 +351,11 @@ export const LoginScreen: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [needsConsoleEnable, setNeedsConsoleEnable] = useState(false);
   const [showJoinModal, setShowJoinModal] = useState(false);
+  const [showForgotModal, setShowForgotModal] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetSent, setResetSent] = useState(false);
   const [publicProfile, setPublicProfile] = useState<PublicGymProfile | null>(null);
 
   useEffect(() => {
@@ -381,6 +390,27 @@ export const LoginScreen: React.FC = () => {
     }
   };
 
+  const handleOpenForgotModal = () => {
+    setResetError(null);
+    setResetSent(false);
+    setResetEmail(isValidEmail(identifier.trim().toLowerCase()) ? identifier.trim().toLowerCase() : '');
+    setShowForgotModal(true);
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError(null);
+    setResetSubmitting(true);
+    try {
+      await requestPasswordResetByEmail(resetEmail);
+      setResetSent(true);
+    } catch (err) {
+      setResetError(translateFirebaseAuthError(err).message);
+    } finally {
+      setResetSubmitting(false);
+    }
+  };
+
   return (
     <div className="min-h-dvh bg-black text-white grid grid-cols-1 lg:grid-cols-12 items-stretch">
       <div className="lg:col-span-5 flex flex-col justify-between p-4 min-[360px]:p-6 sm:p-10 pt-safe pb-safe px-safe bg-black min-w-0">
@@ -398,7 +428,7 @@ export const LoginScreen: React.FC = () => {
               تسجيل الدخول إلى النظام
             </h1>
             <p className="text-xs sm:text-sm text-zinc-400">
-              أدخل اسم المستخدم أو رقم الهاتف المصري المسجّل لدى الإدارة.
+              أدخل اسم المستخدم أو رقم الهاتف المصري أو البريد الإلكتروني المسجّل.
             </p>
           </div>
 
@@ -427,7 +457,7 @@ export const LoginScreen: React.FC = () => {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="login-identifier" className="block text-xs font-semibold text-zinc-300">
-                اسم المستخدم أو رقم الهاتف
+                اسم المستخدم أو رقم الهاتف أو البريد الإلكتروني
               </label>
               <input
                 id="login-identifier"
@@ -438,14 +468,23 @@ export const LoginScreen: React.FC = () => {
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 className="w-full min-h-[46px] rounded-lg border border-zinc-800 bg-[#0b0b0d] px-3.5 text-sm text-white font-mono-num placeholder-zinc-500 focus:border-[#C9A84C] focus:outline-none text-left"
-                placeholder="username أو 01012345678"
+                placeholder="username أو 01012345678 أو email@example.com"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="login-password" className="block text-xs font-semibold text-zinc-300">
-                كلمة المرور
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="login-password" className="block text-xs font-semibold text-zinc-300">
+                  كلمة المرور
+                </label>
+                <button
+                  type="button"
+                  onClick={handleOpenForgotModal}
+                  className="text-xs font-semibold text-[#C9A84C] hover:underline cursor-pointer"
+                >
+                  نسيت كلمة المرور؟
+                </button>
+              </div>
               <div className="relative">
                 <input
                   id="login-password"
@@ -563,6 +602,85 @@ export const LoginScreen: React.FC = () => {
           />
         </Suspense>
       )}
+      {showForgotModal && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/85 backdrop-blur-sm p-4 pt-safe pb-safe">
+          <div className="min-h-full flex items-center justify-center">
+            <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#0b0b0d] p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-[#C9A84C] shrink-0" />
+                  <h2 className="text-base font-bold text-white">استعادة كلمة المرور</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowForgotModal(false)}
+                  className="text-xs text-zinc-400 hover:text-white inline-flex items-center gap-1 min-h-[36px] px-2 cursor-pointer"
+                >
+                  <ArrowRight className="w-3.5 h-3.5" />
+                  <span>رجوع للدخول</span>
+                </button>
+              </div>
+
+              {resetError && (
+                <div className="rounded-lg border border-[#A52A2A] bg-[#A52A2A]/15 p-3 text-xs sm:text-sm text-red-200 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0 mt-0.5" />
+                  <span>{resetError}</span>
+                </div>
+              )}
+
+              {resetSent ? (
+                <div className="space-y-4">
+                  <div className="rounded-lg border border-emerald-700/60 bg-emerald-950/40 p-4 flex items-start gap-3 text-xs sm:text-sm text-emerald-200 leading-relaxed">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                    <span>
+                      إذا كان البريد الإلكتروني مسجلاً لدينا، فسيتم إرسال رابط إعادة تعيين كلمة المرور إليه خلال لحظات. يرجى فحص البريد الوارد أو مجلد الرسائل غير المرغوب فيها (Spam).
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowForgotModal(false)}
+                    className="w-full min-h-[44px] rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] cursor-pointer"
+                  >
+                    العودة لتسجيل الدخول
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleForgotSubmit} className="space-y-4">
+                  <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+                    أدخل بريدك الإلكتروني المسجّل في النادي وسنرسل لك رابطاً لتعيين كلمة مرور جديدة.
+                  </p>
+                  <div className="space-y-1.5">
+                    <label htmlFor="forgot-email" className="block text-xs font-semibold text-zinc-300">
+                      البريد الإلكتروني
+                    </label>
+                    <input
+                      id="forgot-email"
+                      type="email"
+                      dir="ltr"
+                      required
+                      maxLength={150}
+                      value={resetEmail}
+                      onChange={(e) => setResetEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full min-h-[44px] rounded-lg border border-zinc-800 bg-black px-3.5 text-sm text-white text-left placeholder-zinc-500 focus:border-[#C9A84C] focus:outline-none"
+                    />
+                  </div>
+                  <div className="rounded-lg border border-zinc-800 bg-black/70 p-3 text-[11px] text-zinc-400 leading-relaxed">
+                    إذا كان حسابك بدون بريد إلكتروني، يرجى مراجعة الاستقبال أو إدارة النادي لإصدار بيانات دخول جديدة لك مع الحفاظ على اشتراكاتك وسجل حضورك ونقاطك بالكامل.
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={resetSubmitting}
+                    className="w-full min-h-[44px] rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] disabled:opacity-60 cursor-pointer"
+                  >
+                    {resetSubmitting ? 'جارٍ الإرسال...' : 'إرسال رابط إعادة التعيين'}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -575,7 +693,6 @@ export const ForcedPasswordChangeScreen: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [needsServerClear, setNeedsServerClear] = useState(false);
 
   if (!userProfile) return null;
 
@@ -589,15 +706,8 @@ export const ForcedPasswordChangeScreen: React.FC = () => {
     }
     setSubmitting(true);
     try {
-      const result = await changeOwnPassword(userProfile, currentPassword, newPassword);
-      if (result.clearedMandatoryFlag) {
-        setStatusMessage('تم تحديث كلمة المرور والتحقق منها عبر الخادم بنجاح. جارٍ فتح لوحة التحكم...');
-      } else {
-        setNeedsServerClear(true);
-        setStatusMessage(
-          'تم تحديث كلمة مرورك فعلياً في Firebase Auth وتوثيق العملية في سجل التدقيق. ولأن فك قيد التغيير الإلزامي محمي على مستوى قواعد الأمان (لا يمكن للعميل إزالته مباشرة)، يرجى نشر دالة الخادم المرفقة أو إبلاغ المدير لرفع القيد بعد مراجعة سجل التدقيق.'
-        );
-      }
+      await changeOwnPassword(userProfile, currentPassword, newPassword);
+      setStatusMessage('تم تغيير كلمة المرور بنجاح! جارٍ فتح حسابك الآن...');
     } catch (err) {
       setError(translateFirebaseAuthError(err).message);
     } finally {
@@ -628,7 +738,7 @@ export const ForcedPasswordChangeScreen: React.FC = () => {
             </div>
             <h1 className="text-lg sm:text-xl font-bold text-white">تغيير كلمة المرور قبل المتابعة</h1>
             <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
-              أهلاً {userProfile.fullName}. طلبت الإدارة تعيين كلمة مرور شخصية جديدة لحسابك قبل استخدام النظام.
+              أهلاً {userProfile.fullName}. يلزم تعيين كلمة مرور شخصية جديدة لحسابك قبل استخدام النظام.
             </p>
           </div>
 
@@ -640,20 +750,9 @@ export const ForcedPasswordChangeScreen: React.FC = () => {
           )}
 
           {statusMessage ? (
-            <div className="space-y-4">
-              <div className="rounded-lg border border-emerald-700/60 bg-emerald-950/40 p-4 flex items-start gap-3 text-xs sm:text-sm text-emerald-200 leading-relaxed">
-                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-                <span>{statusMessage}</span>
-              </div>
-              {needsServerClear && (
-                <button
-                  type="button"
-                  onClick={() => void logout()}
-                  className="w-full min-h-[44px] rounded-lg border border-zinc-700 text-sm font-semibold text-white hover:border-[#C9A84C] cursor-pointer"
-                >
-                  تسجيل الخروج والعودة لاحقاً
-                </button>
-              )}
+            <div className="rounded-lg border border-emerald-700/60 bg-emerald-950/40 p-4 flex items-start gap-3 text-xs sm:text-sm text-emerald-200 leading-relaxed">
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+              <span>{statusMessage}</span>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
