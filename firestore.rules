@@ -90,10 +90,6 @@ service cloud.firestore {
       return data.keys().hasAll(fields) && data.keys().hasOnly(fields);
     }
 
-    function hasKeys(data, req, opt) {
-      return data.keys().hasAll(req) && data.keys().hasOnly(opt);
-    }
-
     function isIntRange(v, lo, hi) {
       return v is int && v >= lo && v <= hi;
     }
@@ -104,6 +100,42 @@ service cloud.firestore {
 
     function isOptTs(v) {
       return v == null || v is timestamp;
+    }
+
+    function isNumRange(v, lo, hi) {
+      return v is number && v >= lo && v <= hi;
+    }
+
+    function isNonNeg(v) {
+      return v is number && v >= 0;
+    }
+
+    function optBool(d, k) {
+      return !(k in d) || d[k] is bool;
+    }
+
+    function optInt(d, k, lo, hi) {
+      return !(k in d) || isIntRange(d[k], lo, hi);
+    }
+
+    function optNum(d, k, lo, hi) {
+      return !(k in d) || isNumRange(d[k], lo, hi);
+    }
+
+    function optStr(d, k, lo, hi) {
+      return !(k in d) || isValidString(d[k], lo, hi);
+    }
+
+    function optEnum(d, k, vals) {
+      return !(k in d) || d[k] in vals;
+    }
+
+    function optId(d, k) {
+      return !(k in d) || isOptId(d[k]);
+    }
+
+    function optTs(d, k) {
+      return !(k in d) || isOptTs(d[k]);
     }
 
     function isChangedOnly(fields) {
@@ -576,56 +608,39 @@ service cloud.firestore {
     function isValidSystemSetup(data) {
       return hasExactKeys(data, ['initialized', 'firstAdminUid', 'initializedAt'])
         && data.initialized == true
-        && isValidId(data.firstAdminUid)
         && data.firstAdminUid == request.auth.uid
         && data.initializedAt == request.time;
     }
 
     function isValidSystemSettings(data) {
-      return hasKeys(data, [
-          'gymName', 'gymNameEn', 'phone', 'address', 'timezone',
-          'currency', 'workingHours', 'updatedAt', 'updatedBy'
-        ], [
-          'gymName', 'gymNameEn', 'phone', 'address', 'timezone',
-          'currency', 'workingHours', 'bookingCancelHoursBefore',
-          'expiredCheckInMode', 'autoCloseVisitsTime',
-          'gymCapacity', 'crowdLowMaxPct', 'crowdMediumMaxPct',
-          'qrRefreshSeconds',
-          'geofenceEnabled', 'gymLatitude', 'gymLongitude', 'geofenceRadiusMeters',
-          'whatsappTemplateExpiring', 'whatsappTemplateDebt', 'whatsappTemplateAbsent',
-          'joinFormEnabled', 'joinFormWelcomeText', 'joinFormRetentionDays', 'whatsappTemplateJoinReply',
-          'checkInDiagnosticsEnabled',
-          'updatedAt', 'updatedBy'
-        ])
+      return hasBaseAndOptKeys(data, ['gymName', 'gymNameEn', 'phone', 'address', 'timezone', 'currency', 'workingHours', 'updatedAt', 'updatedBy'], ['bookingCancelHoursBefore', 'expiredCheckInMode', 'autoCloseVisitsTime', 'gymCapacity', 'crowdLowMaxPct', 'crowdMediumMaxPct', 'qrRefreshSeconds', 'geofenceEnabled', 'gymLatitude', 'gymLongitude', 'geofenceRadiusMeters', 'whatsappTemplateExpiring', 'whatsappTemplateDebt', 'whatsappTemplateAbsent', 'joinFormEnabled', 'joinFormWelcomeText', 'joinFormRetentionDays', 'whatsappTemplateJoinReply', 'checkInDiagnosticsEnabled'])
         && isValidString(data.gymName, 2, 100)
         && isValidString(data.gymNameEn, 2, 100)
-        && isValidString(data.phone, 11, 15)
-        && data.phone.matches('^[0-9+\\-\\s]{11,15}$')
+        && data.phone is string && data.phone.matches('^[0-9+\\-\\s]{11,15}$')
         && isValidString(data.address, 0, 300)
         && data.timezone == 'Africa/Cairo'
         && data.currency == 'EGP'
         && isValidString(data.workingHours, 0, 120)
-        && (!('bookingCancelHoursBefore' in data) || (data.bookingCancelHoursBefore is int && data.bookingCancelHoursBefore >= 0 && data.bookingCancelHoursBefore <= 72))
-        && (!('expiredCheckInMode' in data) || data.expiredCheckInMode in ['block', 'allow_with_warning'])
+        && (optInt(data, 'bookingCancelHoursBefore', 0, 72))
+        && (optEnum(data, 'expiredCheckInMode', ['block', 'allow_with_warning']))
         && (!('autoCloseVisitsTime' in data) || isValidTimeStr(data.autoCloseVisitsTime))
-        && (!('gymCapacity' in data) || (data.gymCapacity is int && data.gymCapacity >= 10 && data.gymCapacity <= 1000))
-        && (!('crowdLowMaxPct' in data) || (data.crowdLowMaxPct is int && data.crowdLowMaxPct >= 10 && data.crowdLowMaxPct <= 80))
-        && (!('crowdMediumMaxPct' in data) || (data.crowdMediumMaxPct is int && data.crowdMediumMaxPct >= 20 && data.crowdMediumMaxPct <= 95 && (!('crowdLowMaxPct' in data) || data.crowdMediumMaxPct > data.crowdLowMaxPct)))
-        && (!('qrRefreshSeconds' in data) || (data.qrRefreshSeconds is int && data.qrRefreshSeconds >= 30 && data.qrRefreshSeconds <= 180))
-        && (!('geofenceEnabled' in data) || data.geofenceEnabled is bool)
-        && (!('gymLatitude' in data) || (data.gymLatitude is number && data.gymLatitude >= -90 && data.gymLatitude <= 90))
-        && (!('gymLongitude' in data) || (data.gymLongitude is number && data.gymLongitude >= -180 && data.gymLongitude <= 180))
-        && (!('geofenceRadiusMeters' in data) || (data.geofenceRadiusMeters is int && data.geofenceRadiusMeters >= 25 && data.geofenceRadiusMeters <= 2000))
-        && (!('whatsappTemplateExpiring' in data) || isValidString(data.whatsappTemplateExpiring, 0, 500))
-        && (!('whatsappTemplateDebt' in data) || isValidString(data.whatsappTemplateDebt, 0, 500))
-        && (!('whatsappTemplateAbsent' in data) || isValidString(data.whatsappTemplateAbsent, 0, 500))
-        && (!('joinFormEnabled' in data) || data.joinFormEnabled is bool)
-        && (!('joinFormWelcomeText' in data) || isValidString(data.joinFormWelcomeText, 0, 500))
-        && (!('joinFormRetentionDays' in data) || (data.joinFormRetentionDays is int && data.joinFormRetentionDays >= 7 && data.joinFormRetentionDays <= 365))
-        && (!('whatsappTemplateJoinReply' in data) || isValidString(data.whatsappTemplateJoinReply, 0, 500))
-        && (!('checkInDiagnosticsEnabled' in data) || data.checkInDiagnosticsEnabled is bool)
+        && (optInt(data, 'gymCapacity', 10, 1000))
+        && (optInt(data, 'crowdLowMaxPct', 10, 80))
+        && (!('crowdMediumMaxPct' in data) || (isIntRange(data.crowdMediumMaxPct, 20, 95) && (!('crowdLowMaxPct' in data) || data.crowdMediumMaxPct > data.crowdLowMaxPct)))
+        && (optInt(data, 'qrRefreshSeconds', 30, 180))
+        && (optBool(data, 'geofenceEnabled'))
+        && (optNum(data, 'gymLatitude', -90, 90))
+        && (optNum(data, 'gymLongitude', -180, 180))
+        && (optInt(data, 'geofenceRadiusMeters', 25, 2000))
+        && (optStr(data, 'whatsappTemplateExpiring', 0, 500))
+        && (optStr(data, 'whatsappTemplateDebt', 0, 500))
+        && (optStr(data, 'whatsappTemplateAbsent', 0, 500))
+        && (optBool(data, 'joinFormEnabled'))
+        && (optStr(data, 'joinFormWelcomeText', 0, 500))
+        && (optInt(data, 'joinFormRetentionDays', 7, 365))
+        && (optStr(data, 'whatsappTemplateJoinReply', 0, 500))
+        && (optBool(data, 'checkInDiagnosticsEnabled'))
         && data.updatedAt == request.time
-        && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid;
     }
 
@@ -639,28 +654,13 @@ service cloud.firestore {
     }
 
     function isValidUserAccount(data, uid) {
-      return hasKeys(data, [
-          'uid', 'username', 'phone', 'fullName', 'role', 'active',
-          'authEmail', 'recoveryEmail', 'photoUrl', 'assignedCoachId',
-          'mustChangePassword', 'leaderboardOptIn', 'notes',
-          'createdAt', 'updatedAt', 'createdBy'
-        ], [
-          'uid', 'username', 'phone', 'fullName', 'fullNameLower', 'role', 'active',
-          'authEmail', 'recoveryEmail', 'photoUrl', 'assignedCoachId',
-          'mustChangePassword', 'passwordChangedAt', 'memberId', 'coachId', 'replacedByUid',
-          'superAdmin', 'permissions', 'presetId', 'presetName',
-          'archived', 'archivedAt', 'archivedBy', 'archiveReason',
-          'anonymized', 'anonymizedAt', 'anonymizedBy',
-          'leaderboardOptIn', 'notes',
-          'createdAt', 'updatedAt', 'createdBy'
-        ])
+      return hasBaseAndOptKeys(data, ['uid', 'username', 'phone', 'fullName', 'role', 'active', 'authEmail', 'recoveryEmail', 'photoUrl', 'assignedCoachId', 'mustChangePassword', 'leaderboardOptIn', 'notes', 'createdAt', 'updatedAt', 'createdBy'], ['fullNameLower', 'passwordChangedAt', 'memberId', 'coachId', 'replacedByUid', 'superAdmin', 'permissions', 'presetId', 'presetName', 'archived', 'archivedAt', 'archivedBy', 'archiveReason', 'anonymized', 'anonymizedAt', 'anonymizedBy'])
         && isValidId(data.uid)
         && data.uid == uid
-        && isValidString(data.username, 3, 32)
-        && data.username.matches('^[a-z0-9._-]{3,32}$')
+        && data.username is string && data.username.matches('^[a-z0-9._-]{3,32}$')
         && isValidEgyptianPhone(data.phone)
         && isValidString(data.fullName, 2, 100)
-        && (!('fullNameLower' in data) || isValidString(data.fullNameLower, 0, 120))
+        && (optStr(data, 'fullNameLower', 0, 120))
         && isValidRole(data.role)
         && data.active is bool
         && (
@@ -669,23 +669,23 @@ service cloud.firestore {
         )
         && (data.recoveryEmail == '' || isValidEmail(data.recoveryEmail))
         && isValidPhotoUrl(data.photoUrl)
-        && (data.assignedCoachId == '' || isValidId(data.assignedCoachId))
+        && isOptId(data.assignedCoachId)
         && data.mustChangePassword is bool
         && (!('passwordChangedAt' in data) || data.passwordChangedAt == null || data.passwordChangedAt is timestamp)
-        && (!('memberId' in data) || data.memberId == '' || isValidId(data.memberId))
-        && (!('coachId' in data) || data.coachId == '' || isValidId(data.coachId))
-        && (!('replacedByUid' in data) || data.replacedByUid == '' || isValidId(data.replacedByUid))
+        && (optId(data, 'memberId'))
+        && (optId(data, 'coachId'))
+        && (optId(data, 'replacedByUid'))
         && (!('superAdmin' in data) || (data.superAdmin is bool && (!data.superAdmin || data.role == 'admin')))
         && (!('permissions' in data) || (isValidPermissionsMap(data.permissions) && (data.role != 'trainee' || data.permissions.size() == 0)))
-        && (!('presetId' in data) || isValidString(data.presetId, 0, 128))
-        && (!('presetName' in data) || isValidString(data.presetName, 0, 80))
-        && (!('archived' in data) || data.archived is bool)
+        && (optStr(data, 'presetId', 0, 128))
+        && (optStr(data, 'presetName', 0, 80))
+        && (optBool(data, 'archived'))
         && (!('archivedAt' in data) || data.archivedAt == null || data.archivedAt is timestamp)
-        && (!('archivedBy' in data) || data.archivedBy == '' || isValidId(data.archivedBy))
-        && (!('archiveReason' in data) || isValidString(data.archiveReason, 0, 300))
-        && (!('anonymized' in data) || data.anonymized is bool)
+        && (optId(data, 'archivedBy'))
+        && (optStr(data, 'archiveReason', 0, 300))
+        && (optBool(data, 'anonymized'))
         && (!('anonymizedAt' in data) || data.anonymizedAt == null || data.anonymizedAt is timestamp)
-        && (!('anonymizedBy' in data) || data.anonymizedBy == '' || isValidId(data.anonymizedBy))
+        && (optId(data, 'anonymizedBy'))
         && data.leaderboardOptIn is bool
         && isValidString(data.notes, 0, 500)
         && data.createdAt is timestamp
@@ -694,20 +694,14 @@ service cloud.firestore {
     }
 
     function isValidRolePreset(data, presetId) {
-      return hasKeys(data, [
-          'id', 'name', 'description', 'targetRole', 'permissions',
-          'createdAt', 'updatedAt', 'createdBy'
-        ], [
-          'id', 'name', 'description', 'targetRole', 'permissions', 'isSystem',
-          'createdAt', 'updatedAt', 'createdBy'
-        ])
+      return hasBaseAndOptKeys(data, ['id', 'name', 'description', 'targetRole', 'permissions', 'createdAt', 'updatedAt', 'createdBy'], ['isSystem'])
         && isValidId(data.id)
         && data.id == presetId
         && isValidString(data.name, 2, 80)
         && isValidString(data.description, 0, 300)
         && data.targetRole in ['staff', 'coach']
         && isValidPermissionsMap(data.permissions)
-        && (!('isSystem' in data) || data.isSystem is bool)
+        && (optBool(data, 'isSystem'))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy);
@@ -725,7 +719,6 @@ service cloud.firestore {
           'actorUid', 'actorName', 'actorRole', 'action',
           'targetUid', 'targetLabel', 'details', 'createdAt'
         ])
-        && isValidId(data.actorUid)
         && data.actorUid == request.auth.uid
         && isValidString(data.actorName, 1, 100)
         && isValidRole(data.actorRole)
@@ -737,65 +730,51 @@ service cloud.firestore {
     }
 
     function isValidAccountsSummary(data) {
-      return hasKeys(data, [
-          'totalUsers', 'activeAdmins', 'activeStaff',
-          'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'
-        ], [
-          'totalUsers', 'activeAdmins', 'activeSuperAdmins', 'activeStaff',
-          'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'
-        ])
-        && data.totalUsers is number && data.totalUsers >= 0
-        && data.activeAdmins is number && data.activeAdmins >= 0
-        && (!('activeSuperAdmins' in data) || (data.activeSuperAdmins is number && data.activeSuperAdmins >= 0))
-        && data.activeStaff is number && data.activeStaff >= 0
-        && data.activeCoaches is number && data.activeCoaches >= 0
-        && data.activeTrainees is number && data.activeTrainees >= 0
-        && data.disabledUsers is number && data.disabledUsers >= 0
+      return hasBaseAndOptKeys(data, ['totalUsers', 'activeAdmins', 'activeStaff', 'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'], ['activeSuperAdmins'])
+        && isNonNeg(data.totalUsers)
+        && isNonNeg(data.activeAdmins)
+        && ((!('activeSuperAdmins' in data) || isNonNeg(data.activeSuperAdmins)))
+        && isNonNeg(data.activeStaff)
+        && isNonNeg(data.activeCoaches)
+        && isNonNeg(data.activeTrainees)
+        && isNonNeg(data.disabledUsers)
         && data.updatedAt == request.time;
     }
 
     function isValidOperationsSummary(data) {
-      return hasKeys(data, ['updatedAt'], [
-          'totalSports', 'activeSports', 'totalPlans', 'activePlans',
-          'totalMembers', 'activeMembers', 'expiringMembers', 'expiredMembers',
-          'frozenMembers', 'activeSubscriptions', 'totalCoaches', 'activeClasses',
-          'updatedAt'
-        ])
-        && (!('totalSports' in data) || (data.totalSports is number && data.totalSports >= 0))
-        && (!('activeSports' in data) || (data.activeSports is number && data.activeSports >= 0))
-        && (!('totalPlans' in data) || (data.totalPlans is number && data.totalPlans >= 0))
-        && (!('activePlans' in data) || (data.activePlans is number && data.activePlans >= 0))
-        && (!('totalMembers' in data) || (data.totalMembers is number && data.totalMembers >= 0))
-        && (!('activeMembers' in data) || (data.activeMembers is number && data.activeMembers >= 0))
-        && (!('expiringMembers' in data) || (data.expiringMembers is number && data.expiringMembers >= 0))
-        && (!('expiredMembers' in data) || (data.expiredMembers is number && data.expiredMembers >= 0))
-        && (!('frozenMembers' in data) || (data.frozenMembers is number && data.frozenMembers >= 0))
-        && (!('activeSubscriptions' in data) || (data.activeSubscriptions is number && data.activeSubscriptions >= 0))
-        && (!('totalCoaches' in data) || (data.totalCoaches is number && data.totalCoaches >= 0))
-        && (!('activeClasses' in data) || (data.activeClasses is number && data.activeClasses >= 0))
+      return hasBaseAndOptKeys(data, ['updatedAt'], ['totalSports', 'activeSports', 'totalPlans', 'activePlans', 'totalMembers', 'activeMembers', 'expiringMembers', 'expiredMembers', 'frozenMembers', 'activeSubscriptions', 'totalCoaches', 'activeClasses'])
+        && ((!('totalSports' in data) || isNonNeg(data.totalSports)))
+        && ((!('activeSports' in data) || isNonNeg(data.activeSports)))
+        && ((!('totalPlans' in data) || isNonNeg(data.totalPlans)))
+        && ((!('activePlans' in data) || isNonNeg(data.activePlans)))
+        && ((!('totalMembers' in data) || isNonNeg(data.totalMembers)))
+        && ((!('activeMembers' in data) || isNonNeg(data.activeMembers)))
+        && ((!('expiringMembers' in data) || isNonNeg(data.expiringMembers)))
+        && ((!('expiredMembers' in data) || isNonNeg(data.expiredMembers)))
+        && ((!('frozenMembers' in data) || isNonNeg(data.frozenMembers)))
+        && ((!('activeSubscriptions' in data) || isNonNeg(data.activeSubscriptions)))
+        && ((!('totalCoaches' in data) || isNonNeg(data.totalCoaches)))
+        && ((!('activeClasses' in data) || isNonNeg(data.activeClasses)))
         && data.updatedAt == request.time;
     }
 
     function isValidFinanceSummary(data) {
-      return hasKeys(data, ['updatedAt'], [
-          'totalRevenueEgp', 'totalOtherIncomeEgp', 'totalExpensesEgp', 'totalCoachPayoutsEgp',
-          'totalVoidedEgp', 'totalDebtEgp', 'totalCoachPayrollEgp', 'updatedAt'
-        ])
+      return hasBaseAndOptKeys(data, ['updatedAt'], ['totalRevenueEgp', 'totalOtherIncomeEgp', 'totalExpensesEgp', 'totalCoachPayoutsEgp', 'totalVoidedEgp', 'totalDebtEgp', 'totalCoachPayrollEgp'])
         && (!('totalRevenueEgp' in data) || data.totalRevenueEgp is number)
         && (!('totalOtherIncomeEgp' in data) || data.totalOtherIncomeEgp is number)
         && (!('totalExpensesEgp' in data) || data.totalExpensesEgp is number)
         && (!('totalCoachPayoutsEgp' in data) || data.totalCoachPayoutsEgp is number)
-        && (!('totalVoidedEgp' in data) || (data.totalVoidedEgp is number && data.totalVoidedEgp >= 0))
+        && ((!('totalVoidedEgp' in data) || isNonNeg(data.totalVoidedEgp)))
         && (!('totalDebtEgp' in data) || data.totalDebtEgp is number)
-        && (!('totalCoachPayrollEgp' in data) || (data.totalCoachPayrollEgp is number && data.totalCoachPayrollEgp >= 0))
+        && ((!('totalCoachPayrollEgp' in data) || isNonNeg(data.totalCoachPayrollEgp)))
         && data.updatedAt == request.time;
     }
 
     function isValidArchiveMeta(data) {
-      return (!('archived' in data) || data.archived is bool)
+      return (optBool(data, 'archived'))
         && (!('archivedAt' in data) || data.archivedAt == null || data.archivedAt is timestamp)
-        && (!('archivedBy' in data) || data.archivedBy == '' || isValidId(data.archivedBy))
-        && (!('archiveReason' in data) || isValidString(data.archiveReason, 0, 300));
+        && (optId(data, 'archivedBy'))
+        && (optStr(data, 'archiveReason', 0, 300));
     }
 
     function isValidSport(data, sportId) {
@@ -813,7 +792,7 @@ service cloud.firestore {
         ]
         && isValidHexColor(data.color)
         && isValidString(data.description, 0, 400)
-        && data.maxCapacity is number && data.maxCapacity >= 1 && data.maxCapacity <= 500
+        && isNumRange(data.maxCapacity, 1, 500)
         && isValidStringList(data.defaultCoachIds, 0, 20)
         && isValidStringList(data.defaultCoachNames, 0, 20)
         && data.defaultCoachIds.size() == data.defaultCoachNames.size()
@@ -837,11 +816,11 @@ service cloud.firestore {
         && isValidStringList(data.sportNames, 1, 20)
         && data.sportIds.size() == data.sportNames.size()
         && data.type in ['duration', 'sessions']
-        && data.durationDays is number && data.durationDays >= 0 && data.durationDays <= 1095
-        && data.sessionCount is number && data.sessionCount >= 0 && data.sessionCount <= 500
+        && isNumRange(data.durationDays, 0, 1095)
+        && isNumRange(data.sessionCount, 0, 500)
         && ((data.type == 'duration' && data.durationDays >= 1) || (data.type == 'sessions' && data.sessionCount >= 1))
-        && data.priceEgp is number && data.priceEgp >= 0 && data.priceEgp <= 500000
-        && data.allowedFreezeDays is number && data.allowedFreezeDays >= 0 && data.allowedFreezeDays <= 180
+        && isNumRange(data.priceEgp, 0, 500000)
+        && isNumRange(data.allowedFreezeDays, 0, 180)
         && isValidString(data.description, 0, 400)
         && data.active is bool
         && isValidArchiveMeta(data)
@@ -865,36 +844,35 @@ service cloud.firestore {
         && isValidString(data.fullName, 2, 100)
         && isValidString(data.fullNameLower, 2, 120)
         && isValidEgyptianPhone(data.phone)
-        && isValidString(data.username, 3, 32)
-        && data.username.matches('^[a-z0-9._-]{3,32}$')
+        && data.username is string && data.username.matches('^[a-z0-9._-]{3,32}$')
         && isValidPhotoUrl(data.photoUrl)
         && isValidOptionalDateStr(data.birthDate)
         && data.gender in ['male', 'female', 'unspecified']
         && isValidString(data.goal, 0, 150)
-        && (!('goalWeightKg' in data) || (data.goalWeightKg is number && data.goalWeightKg >= 0 && data.goalWeightKg <= 400))
+        && (optNum(data, 'goalWeightKg', 0, 400))
         && isValidString(data.emergencyContactName, 0, 100)
         && (data.emergencyContactPhone == '' || isValidEgyptianPhone(data.emergencyContactPhone))
         && isValidString(data.healthNotes, 0, 600)
         && isValidString(data.coachNotes, 0, 1000)
         && isValidDateStr(data.startDate)
-        && (data.assignedCoachId == '' || isValidId(data.assignedCoachId))
+        && isOptId(data.assignedCoachId)
         && isValidString(data.assignedCoachName, 0, 100)
         && isValidStringList(data.sportIds, 0, 20)
-        && (data.activeSubscriptionId == '' || isValidId(data.activeSubscriptionId))
+        && isOptId(data.activeSubscriptionId)
         && data.subscriptionStatus in ['none', 'active', 'expiring', 'expired', 'frozen', 'cancelled']
         && isValidOptionalDateStr(data.subscriptionEndDate)
-        && data.remainingSessions is number && data.remainingSessions >= 0 && data.remainingSessions <= 999
-        && data.totalDebtEgp is number && data.totalDebtEgp >= 0 && data.totalDebtEgp <= 1000000
-        && data.attendanceCount is number && data.attendanceCount >= 0 && data.attendanceCount <= 100000
+        && isNumRange(data.remainingSessions, 0, 999)
+        && isNumRange(data.totalDebtEgp, 0, 1000000)
+        && isNumRange(data.attendanceCount, 0, 100000)
         && isValidString(data.lastAttendanceAt, 0, 32)
-        && data.latestWeightKg is number && data.latestWeightKg >= 0 && data.latestWeightKg <= 400
-        && data.latestHeightCm is number && data.latestHeightCm >= 0 && data.latestHeightCm <= 260
-        && data.latestBodyFatPct is number && data.latestBodyFatPct >= 0 && data.latestBodyFatPct <= 80
+        && isNumRange(data.latestWeightKg, 0, 400)
+        && isNumRange(data.latestHeightCm, 0, 260)
+        && isNumRange(data.latestBodyFatPct, 0, 80)
         && data.active is bool
         && isValidArchiveMeta(data)
-        && (!('anonymized' in data) || data.anonymized is bool)
+        && (optBool(data, 'anonymized'))
         && (!('anonymizedAt' in data) || data.anonymizedAt == null || data.anonymizedAt is timestamp)
-        && (!('anonymizedBy' in data) || data.anonymizedBy == '' || isValidId(data.anonymizedBy))
+        && (optId(data, 'anonymizedBy'))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy);
@@ -908,16 +886,15 @@ service cloud.firestore {
         && data.id == measurementId
         && data.memberId == memberId
         && isValidDateStr(data.recordedDate)
-        && data.weightKg is number && data.weightKg >= 20 && data.weightKg <= 400
-        && data.heightCm is number && data.heightCm >= 0 && data.heightCm <= 260
-        && data.bodyFatPct is number && data.bodyFatPct >= 0 && data.bodyFatPct <= 80
-        && (!('waistCm' in data) || (data.waistCm is number && data.waistCm >= 0 && data.waistCm <= 300))
-        && (!('chestCm' in data) || (data.chestCm is number && data.chestCm >= 0 && data.chestCm <= 300))
-        && (!('armCm' in data) || (data.armCm is number && data.armCm >= 0 && data.armCm <= 300))
+        && isNumRange(data.weightKg, 20, 400)
+        && isNumRange(data.heightCm, 0, 260)
+        && isNumRange(data.bodyFatPct, 0, 80)
+        && (optNum(data, 'waistCm', 0, 300))
+        && (optNum(data, 'chestCm', 0, 300))
+        && (optNum(data, 'armCm', 0, 300))
         && isValidString(data.notes, 0, 300)
-        && isValidId(data.recordedBy)
         && data.recordedBy == request.auth.uid
-        && (!('recordedByRole' in data) || data.recordedByRole in ['admin', 'staff', 'coach', 'trainee'])
+        && (optEnum(data, 'recordedByRole', ['admin', 'staff', 'coach', 'trainee']))
         && data.createdAt == request.time;
     }
 
@@ -937,7 +914,7 @@ service cloud.firestore {
         && data.id == subscriptionId
         && isValidId(data.memberId)
         && isValidString(data.memberName, 2, 100)
-        && (data.assignedCoachId == '' || isValidId(data.assignedCoachId))
+        && isOptId(data.assignedCoachId)
         && isValidId(data.planId)
         && isValidString(data.planName, 2, 100)
         && isValidStringList(data.sportIds, 1, 20)
@@ -946,25 +923,25 @@ service cloud.firestore {
         && isValidDateStr(data.startDate)
         && isValidDateStr(data.endDate)
         && isValidDateStr(data.originalEndDate)
-        && data.totalSessions is number && data.totalSessions >= 0 && data.totalSessions <= 500
-        && data.usedSessions is number && data.usedSessions >= 0 && data.usedSessions <= 500
-        && data.basePriceEgp is number && data.basePriceEgp >= 0 && data.basePriceEgp <= 500000
+        && isNumRange(data.totalSessions, 0, 500)
+        && isNumRange(data.usedSessions, 0, 500)
+        && isNumRange(data.basePriceEgp, 0, 500000)
         && data.discountType in ['none', 'amount', 'percent']
-        && data.discountValue is number && data.discountValue >= 0 && data.discountValue <= 500000
-        && data.discountAmountEgp is number && data.discountAmountEgp >= 0 && data.discountAmountEgp <= data.basePriceEgp
-        && data.finalPriceEgp is number && data.finalPriceEgp >= 0 && data.finalPriceEgp <= data.basePriceEgp
-        && data.paidAmountEgp is number && data.paidAmountEgp >= 0 && data.paidAmountEgp <= data.finalPriceEgp
-        && data.remainingAmountEgp is number && data.remainingAmountEgp >= 0 && data.remainingAmountEgp <= data.finalPriceEgp
-        && data.allowedFreezeDays is number && data.allowedFreezeDays >= 0 && data.allowedFreezeDays <= 180
-        && data.usedFreezeDays is number && data.usedFreezeDays >= 0 && data.usedFreezeDays <= 365
+        && isNumRange(data.discountValue, 0, 500000)
+        && isNonNeg(data.discountAmountEgp) && data.discountAmountEgp <= data.basePriceEgp
+        && isNonNeg(data.finalPriceEgp) && data.finalPriceEgp <= data.basePriceEgp
+        && isNonNeg(data.paidAmountEgp) && data.paidAmountEgp <= data.finalPriceEgp
+        && isNonNeg(data.remainingAmountEgp) && data.remainingAmountEgp <= data.finalPriceEgp
+        && isNumRange(data.allowedFreezeDays, 0, 180)
+        && isNumRange(data.usedFreezeDays, 0, 365)
         && isValidOptionalDateStr(data.frozenAt)
         && data.status in ['active', 'expiring', 'expired', 'frozen', 'cancelled']
         && isValidString(data.cancelReason, 0, 300)
         && isValidString(data.notes, 0, 500)
-        && (data.upgradedFromId == '' || isValidId(data.upgradedFromId))
-        && (!('voucherId' in data) || data.voucherId == '' || isValidId(data.voucherId))
-        && (!('voucherCode' in data) || isValidString(data.voucherCode, 0, 40))
-        && (!('redemptionId' in data) || data.redemptionId == '' || isValidId(data.redemptionId))
+        && isOptId(data.upgradedFromId)
+        && (optId(data, 'voucherId'))
+        && (optStr(data, 'voucherCode', 0, 40))
+        && (optId(data, 'redemptionId'))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy);
@@ -985,8 +962,8 @@ service cloud.firestore {
           'reversedPaymentId', 'reversalPaymentId', 'recordedByName', 'lockedByClosingId'
         ])
         && data.id == paymentId
-        && (data.subscriptionId == '' || isValidId(data.subscriptionId))
-        && (data.memberId == '' || isValidId(data.memberId))
+        && isOptId(data.subscriptionId)
+        && isOptId(data.memberId)
         && isValidString(data.memberName, 1, 100)
         && data.amountEgp is int
         && (
@@ -999,11 +976,11 @@ service cloud.firestore {
         && isValidString(data.notes, 0, 400)
         && data.status in ['completed', 'voided']
         && isValidString(data.voidReason, 0, 300)
-        && (data.voidedAt == null || data.voidedAt is timestamp)
-        && (data.voidedBy == '' || isValidId(data.voidedBy))
-        && (!('kind' in data) || data.kind in ['subscription', 'other', 'reversal'])
-        && (!('categoryId' in data) || isValidString(data.categoryId, 0, 128))
-        && (!('categoryName' in data) || isValidString(data.categoryName, 0, 80))
+        && isOptTs(data.voidedAt)
+        && isOptId(data.voidedBy)
+        && (optEnum(data, 'kind', ['subscription', 'other', 'reversal']))
+        && (optStr(data, 'categoryId', 0, 128))
+        && (optStr(data, 'categoryName', 0, 80))
         && (
           !('referenceNumber' in data)
           || (
@@ -1011,10 +988,10 @@ service cloud.firestore {
             && (data.method == 'cash' || (('kind' in data) && data.kind == 'reversal') || data.referenceNumber.size() >= 2)
           )
         )
-        && (!('reversedPaymentId' in data) || data.reversedPaymentId == '' || isValidId(data.reversedPaymentId))
-        && (!('reversalPaymentId' in data) || data.reversalPaymentId == '' || isValidId(data.reversalPaymentId))
-        && (!('recordedByName' in data) || isValidString(data.recordedByName, 1, 100))
-        && (!('lockedByClosingId' in data) || data.lockedByClosingId == '' || isValidId(data.lockedByClosingId))
+        && (optId(data, 'reversedPaymentId'))
+        && (optId(data, 'reversalPaymentId'))
+        && (optStr(data, 'recordedByName', 1, 100))
+        && (optId(data, 'lockedByClosingId'))
         && data.createdAt is timestamp
         && isValidId(data.createdBy);
     }
@@ -1036,7 +1013,7 @@ service cloud.firestore {
         && data.sportIds.size() == data.sportNames.size()
         && isValidNumberList(data.workingDays, 0, 7)
         && isValidString(data.workingHours, 0, 120)
-        && data.assignedTraineesCount is number && data.assignedTraineesCount >= 0 && data.assignedTraineesCount <= 5000
+        && isNumRange(data.assignedTraineesCount, 0, 5000)
         && isValidString(data.bio, 0, 400)
         && data.active is bool
         && data.createdAt is timestamp
@@ -1045,17 +1022,14 @@ service cloud.firestore {
     }
 
     function isValidCoachCompensation(data, coachId) {
-      return hasKeys(data, ['coachId', 'salaryType', 'amountEgp', 'notes', 'updatedAt', 'updatedBy'], [
-          'coachId', 'salaryType', 'amountEgp', 'baseSalaryEgp', 'commissionBasis',
-          'employeeRole', 'employeeName', 'notes', 'updatedAt', 'updatedBy'
-        ])
+      return hasBaseAndOptKeys(data, ['coachId', 'salaryType', 'amountEgp', 'notes', 'updatedAt', 'updatedBy'], ['baseSalaryEgp', 'commissionBasis', 'employeeRole', 'employeeName'])
         && data.coachId == coachId
         && data.salaryType in ['fixed', 'commission_per_member', 'commission_per_session', 'mixed']
-        && data.amountEgp is int && data.amountEgp >= 0 && data.amountEgp <= 500000
-        && (!('baseSalaryEgp' in data) || (data.baseSalaryEgp is int && data.baseSalaryEgp >= 0 && data.baseSalaryEgp <= 500000))
-        && (!('commissionBasis' in data) || data.commissionBasis in ['member', 'session'])
-        && (!('employeeRole' in data) || data.employeeRole in ['coach', 'staff'])
-        && (!('employeeName' in data) || isValidString(data.employeeName, 2, 100))
+        && isIntRange(data.amountEgp, 0, 500000)
+        && (optInt(data, 'baseSalaryEgp', 0, 500000))
+        && (optEnum(data, 'commissionBasis', ['member', 'session']))
+        && (optEnum(data, 'employeeRole', ['coach', 'staff']))
+        && (optStr(data, 'employeeName', 2, 100))
         && isValidString(data.notes, 0, 300)
         && data.updatedAt == request.time
         && data.updatedBy == request.auth.uid;
@@ -1076,14 +1050,14 @@ service cloud.firestore {
         && isValidId(data.coachId)
         && isValidString(data.coachName, 2, 100)
         && isValidString(data.room, 1, 80)
-        && data.dayOfWeek is number && data.dayOfWeek >= 0 && data.dayOfWeek <= 6
+        && isNumRange(data.dayOfWeek, 0, 6)
         && isValidTimeStr(data.startTime)
         && isValidTimeStr(data.endTime)
-        && data.startMinutes is number && data.startMinutes >= 0 && data.startMinutes < 1440
+        && isNonNeg(data.startMinutes) && data.startMinutes < 1440
         && data.endMinutes is number && data.endMinutes > data.startMinutes && data.endMinutes <= 1440
-        && data.capacity is number && data.capacity >= 1 && data.capacity <= 200
-        && data.bookedCount is number && data.bookedCount >= 0 && data.bookedCount <= 200
-        && data.waitlistCount is number && data.waitlistCount >= 0 && data.waitlistCount <= 200
+        && isNumRange(data.capacity, 1, 200)
+        && isNumRange(data.bookedCount, 0, 200)
+        && isNumRange(data.waitlistCount, 0, 200)
         && data.recurringWeekly is bool
         && data.active is bool
         && isValidArchiveMeta(data)
@@ -1108,7 +1082,7 @@ service cloud.firestore {
         && isValidId(data.memberId)
         && isValidString(data.memberName, 2, 100)
         && data.status in ['booked', 'waitlisted', 'cancelled', 'attended', 'no_show']
-        && data.waitlistPosition is number && data.waitlistPosition >= 0 && data.waitlistPosition <= 200
+        && isNumRange(data.waitlistPosition, 0, 200)
         && isValidString(data.cancelReason, 0, 200)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
@@ -1116,29 +1090,22 @@ service cloud.firestore {
     }
 
     function isValidOperationalRollup(data, periodKey) {
-      return hasKeys(data, ['periodKey', 'updatedAt'], [
-          'periodKey', 'newMembers', 'newSubscriptions', 'renewals',
-          'cancellations', 'freezes', 'classBookings', 'paymentsCount', 'checkIns', 'updatedAt'
-        ])
+      return hasBaseAndOptKeys(data, ['periodKey', 'updatedAt'], ['newMembers', 'newSubscriptions', 'renewals', 'cancellations', 'freezes', 'classBookings', 'paymentsCount', 'checkIns'])
         && isValidString(data.periodKey, 7, 10)
         && data.periodKey == periodKey
-        && (!('newMembers' in data) || (data.newMembers is number && data.newMembers >= 0))
-        && (!('newSubscriptions' in data) || (data.newSubscriptions is number && data.newSubscriptions >= 0))
-        && (!('renewals' in data) || (data.renewals is number && data.renewals >= 0))
-        && (!('cancellations' in data) || (data.cancellations is number && data.cancellations >= 0))
-        && (!('freezes' in data) || (data.freezes is number && data.freezes >= 0))
-        && (!('classBookings' in data) || (data.classBookings is number && data.classBookings >= 0))
-        && (!('paymentsCount' in data) || (data.paymentsCount is number && data.paymentsCount >= 0))
-        && (!('checkIns' in data) || (data.checkIns is number && data.checkIns >= 0))
+        && ((!('newMembers' in data) || isNonNeg(data.newMembers)))
+        && ((!('newSubscriptions' in data) || isNonNeg(data.newSubscriptions)))
+        && ((!('renewals' in data) || isNonNeg(data.renewals)))
+        && ((!('cancellations' in data) || isNonNeg(data.cancellations)))
+        && ((!('freezes' in data) || isNonNeg(data.freezes)))
+        && ((!('classBookings' in data) || isNonNeg(data.classBookings)))
+        && ((!('paymentsCount' in data) || isNonNeg(data.paymentsCount)))
+        && ((!('checkIns' in data) || isNonNeg(data.checkIns)))
         && data.updatedAt == request.time;
     }
 
     function isValidFinancialRollup(data, periodKey) {
-      return hasKeys(data, ['periodKey', 'updatedAt'], [
-          'periodKey', 'revenueEgp', 'otherIncomeEgp', 'expensesEgp', 'expensesCashEgp',
-          'coachPayoutsEgp', 'coachPayoutsCashEgp', 'cashEgp', 'vodafoneCashEgp', 'instapayEgp',
-          'cardEgp', 'voidedEgp', 'discountsEgp', 'debtsAddedEgp', 'debtsCollectedEgp', 'updatedAt'
-        ])
+      return hasBaseAndOptKeys(data, ['periodKey', 'updatedAt'], ['revenueEgp', 'otherIncomeEgp', 'expensesEgp', 'expensesCashEgp', 'coachPayoutsEgp', 'coachPayoutsCashEgp', 'cashEgp', 'vodafoneCashEgp', 'instapayEgp', 'cardEgp', 'voidedEgp', 'discountsEgp', 'debtsAddedEgp', 'debtsCollectedEgp'])
         && isValidString(data.periodKey, 7, 10)
         && data.periodKey == periodKey
         && (!('revenueEgp' in data) || data.revenueEgp is number)
@@ -1151,8 +1118,8 @@ service cloud.firestore {
         && (!('vodafoneCashEgp' in data) || data.vodafoneCashEgp is number)
         && (!('instapayEgp' in data) || data.instapayEgp is number)
         && (!('cardEgp' in data) || data.cardEgp is number)
-        && (!('voidedEgp' in data) || (data.voidedEgp is number && data.voidedEgp >= 0))
-        && (!('discountsEgp' in data) || (data.discountsEgp is number && data.discountsEgp >= 0))
+        && ((!('voidedEgp' in data) || isNonNeg(data.voidedEgp)))
+        && ((!('discountsEgp' in data) || isNonNeg(data.discountsEgp)))
         && (!('debtsAddedEgp' in data) || data.debtsAddedEgp is number)
         && (!('debtsCollectedEgp' in data) || data.debtsCollectedEgp is number)
         && data.updatedAt == request.time;
@@ -1180,7 +1147,7 @@ service cloud.firestore {
         && isValidString(data.notes, 0, 400)
         && data.status in ['completed', 'voided']
         && isValidString(data.voidReason, 0, 300)
-        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && isOptTs(data.voidedAt)
         && isValidString(data.voidedBy, 0, 128)
         && data.createdAt is timestamp
         && isValidId(data.createdBy)
@@ -1194,17 +1161,7 @@ service cloud.firestore {
     }
 
     function isValidExpense(data, expenseId) {
-      return hasKeys(data, [
-          'id', 'title', 'titleLower', 'category', 'vendorName', 'invoiceRef', 'amountEgp',
-          'method', 'expenseDate', 'notes', 'status',
-          'voidReason', 'voidedAt', 'voidedBy', 'createdAt', 'createdBy', 'createdByName'
-        ], [
-          'id', 'title', 'titleLower', 'category', 'vendorName', 'invoiceRef', 'amountEgp',
-          'method', 'expenseDate', 'notes', 'status',
-          'voidReason', 'voidedAt', 'voidedBy', 'createdAt', 'createdBy', 'createdByName',
-          'categoryId', 'categoryName', 'receiptPhotoUrl', 'approvedAt', 'approvedBy',
-          'isRecurringGenerated', 'recurringMonthKey', 'lockedByClosingId'
-        ])
+      return hasBaseAndOptKeys(data, ['id', 'title', 'titleLower', 'category', 'vendorName', 'invoiceRef', 'amountEgp', 'method', 'expenseDate', 'notes', 'status', 'voidReason', 'voidedAt', 'voidedBy', 'createdAt', 'createdBy', 'createdByName'], ['categoryId', 'categoryName', 'receiptPhotoUrl', 'approvedAt', 'approvedBy', 'isRecurringGenerated', 'recurringMonthKey', 'lockedByClosingId'])
         && data.id == expenseId
         && isValidString(data.title, 2, 120)
         && isValidString(data.titleLower, 2, 140)
@@ -1217,16 +1174,16 @@ service cloud.firestore {
         && isValidString(data.notes, 0, 400)
         && data.status in ['completed', 'pending', 'voided']
         && isValidString(data.voidReason, 0, 300)
-        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && isOptTs(data.voidedAt)
         && isValidString(data.voidedBy, 0, 128)
-        && (!('categoryId' in data) || isValidString(data.categoryId, 0, 128))
-        && (!('categoryName' in data) || isValidString(data.categoryName, 0, 80))
+        && (optStr(data, 'categoryId', 0, 128))
+        && (optStr(data, 'categoryName', 0, 80))
         && (!('receiptPhotoUrl' in data) || isValidPhotoUrl(data.receiptPhotoUrl))
         && (!('approvedAt' in data) || data.approvedAt == null || data.approvedAt is timestamp)
-        && (!('approvedBy' in data) || data.approvedBy == '' || isValidId(data.approvedBy))
-        && (!('isRecurringGenerated' in data) || data.isRecurringGenerated is bool)
+        && (optId(data, 'approvedBy'))
+        && (optBool(data, 'isRecurringGenerated'))
         && (!('recurringMonthKey' in data) || data.recurringMonthKey == '' || isValidMonthKey(data.recurringMonthKey))
-        && (!('lockedByClosingId' in data) || data.lockedByClosingId == '' || isValidId(data.lockedByClosingId))
+        && (optId(data, 'lockedByClosingId'))
         && data.createdAt is timestamp
         && isValidId(data.createdBy)
         && isValidString(data.createdByName, 1, 100);
@@ -1244,11 +1201,11 @@ service cloud.firestore {
         && isValidString(data.coachName, 2, 100)
         && isValidMonthKey(data.monthKey)
         && data.salaryType in ['fixed', 'commission_per_member', 'commission_per_session']
-        && data.unitRateEgp is number && data.unitRateEgp >= 0 && data.unitRateEgp <= 500000
-        && data.unitsCount is number && data.unitsCount >= 0 && data.unitsCount <= 5000
-        && data.baseAmountEgp is number && data.baseAmountEgp >= 0 && data.baseAmountEgp <= 1000000
-        && data.bonusEgp is number && data.bonusEgp >= 0 && data.bonusEgp <= 500000
-        && data.deductionEgp is number && data.deductionEgp >= 0 && data.deductionEgp <= 500000
+        && isNumRange(data.unitRateEgp, 0, 500000)
+        && isNumRange(data.unitsCount, 0, 5000)
+        && isNumRange(data.baseAmountEgp, 0, 1000000)
+        && isNumRange(data.bonusEgp, 0, 500000)
+        && isNumRange(data.deductionEgp, 0, 500000)
         && data.netAmountEgp is number && data.netAmountEgp > 0 && data.netAmountEgp <= 1000000
         && data.method in ['cash', 'vodafone_cash', 'instapay', 'card']
         && isValidDateStr(data.payoutDate)
@@ -1256,7 +1213,7 @@ service cloud.firestore {
         && isValidString(data.notes, 0, 400)
         && data.status in ['paid', 'voided']
         && isValidString(data.voidReason, 0, 300)
-        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && isOptTs(data.voidedAt)
         && isValidString(data.voidedBy, 0, 128)
         && data.createdAt is timestamp
         && isValidId(data.createdBy)
@@ -1275,29 +1232,29 @@ service cloud.firestore {
         ])
         && data.id == closingId
         && isValidDateStr(data.closingDate)
-        && (!('shiftCode' in data) || data.shiftCode in ['morning', 'evening', 'full_day'])
+        && (optEnum(data, 'shiftCode', ['morning', 'evening', 'full_day']))
         && isValidString(data.shiftLabel, 1, 40)
-        && (!('openingBalanceEgp' in data) || (data.openingBalanceEgp is int && data.openingBalanceEgp >= 0 && data.openingBalanceEgp <= 5000000))
-        && (!('previousClosingId' in data) || data.previousClosingId == '' || isValidId(data.previousClosingId))
-        && data.paymentsCount is int && data.paymentsCount >= 0 && data.paymentsCount <= 10000
-        && data.otherIncomeCount is int && data.otherIncomeCount >= 0 && data.otherIncomeCount <= 10000
-        && (!('lockedPaymentsCount' in data) || (data.lockedPaymentsCount is int && data.lockedPaymentsCount >= 0 && data.lockedPaymentsCount <= 10000))
-        && (!('lockedExpensesCount' in data) || (data.lockedExpensesCount is int && data.lockedExpensesCount >= 0 && data.lockedExpensesCount <= 10000))
-        && data.expectedCashEgp is int && data.expectedCashEgp >= 0 && data.expectedCashEgp <= 5000000
-        && data.expectedVodafoneCashEgp is int && data.expectedVodafoneCashEgp >= 0 && data.expectedVodafoneCashEgp <= 5000000
-        && data.expectedInstapayEgp is int && data.expectedInstapayEgp >= 0 && data.expectedInstapayEgp <= 5000000
-        && data.expectedCardEgp is int && data.expectedCardEgp >= 0 && data.expectedCardEgp <= 5000000
-        && data.cashOutEgp is int && data.cashOutEgp >= 0 && data.cashOutEgp <= 5000000
-        && data.expectedDrawerCashEgp is int && data.expectedDrawerCashEgp >= -5000000 && data.expectedDrawerCashEgp <= 5000000
-        && data.actualDrawerCashEgp is int && data.actualDrawerCashEgp >= 0 && data.actualDrawerCashEgp <= 5000000
-        && data.varianceEgp is int && data.varianceEgp >= -5000000 && data.varianceEgp <= 5000000
+        && (optInt(data, 'openingBalanceEgp', 0, 5000000))
+        && (optId(data, 'previousClosingId'))
+        && isIntRange(data.paymentsCount, 0, 10000)
+        && isIntRange(data.otherIncomeCount, 0, 10000)
+        && (optInt(data, 'lockedPaymentsCount', 0, 10000))
+        && (optInt(data, 'lockedExpensesCount', 0, 10000))
+        && isIntRange(data.expectedCashEgp, 0, 5000000)
+        && isIntRange(data.expectedVodafoneCashEgp, 0, 5000000)
+        && isIntRange(data.expectedInstapayEgp, 0, 5000000)
+        && isIntRange(data.expectedCardEgp, 0, 5000000)
+        && isIntRange(data.cashOutEgp, 0, 5000000)
+        && isIntRange(data.expectedDrawerCashEgp, -5000000, 5000000)
+        && isIntRange(data.actualDrawerCashEgp, 0, 5000000)
+        && isIntRange(data.varianceEgp, -5000000, 5000000)
         && data.expectedDrawerCashEgp == (('openingBalanceEgp' in data ? data.openingBalanceEgp : 0) + data.expectedCashEgp - data.cashOutEgp)
         && data.varianceEgp == (data.actualDrawerCashEgp - data.expectedDrawerCashEgp)
         && isValidString(data.notes, 0, 400)
         && (data.varianceEgp == 0 || isValidString(data.notes, 3, 400))
         && data.status in ['closed', 'voided']
         && isValidString(data.voidReason, 0, 300)
-        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && isOptTs(data.voidedAt)
         && isValidString(data.voidedBy, 0, 128)
         && isValidId(data.closedBy)
         && isValidString(data.closedByName, 1, 100)
@@ -1333,7 +1290,7 @@ service cloud.firestore {
         && data.refreshIntervalSeconds <= 180
         && data.rotatedAt == request.time
         && data.expiresAt is timestamp && data.expiresAt > request.time
-        && isValidId(data.rotatedBy) && data.rotatedBy == request.auth.uid
+        && data.rotatedBy == request.auth.uid
         && isValidString(data.rotatedByName, 1, 100);
     }
 
@@ -1372,29 +1329,12 @@ service cloud.firestore {
         && data.active is bool
         && data.rotatedAt == request.time
         && data.expiresAt is timestamp && data.expiresAt > request.time
-        && isValidId(data.rotatedBy) && data.rotatedBy == request.auth.uid
+        && data.rotatedBy == request.auth.uid
         && isValidString(data.rotatedByName, 1, 100);
     }
 
     function isValidAttendance(data, attendanceId) {
-      return hasKeys(data, [
-          'id', 'memberId', 'memberName', 'memberPhone', 'assignedCoachId',
-          'subscriptionId', 'subscriptionPlanName', 'subscriptionStatusAtCheckIn',
-          'sessionDeducted', 'remainingSessionsAfter', 'checkInDate', 'checkInHour',
-          'method', 'qrToken', 'overrideExpired', 'overrideReason',
-          'status', 'voidReason', 'voidedAt', 'voidedBy', 'recordedBy', 'recordedByName', 'createdAt'
-        ], [
-          'id', 'memberId', 'memberName', 'memberPhone', 'assignedCoachId',
-          'subscriptionId', 'subscriptionPlanName', 'subscriptionStatusAtCheckIn',
-          'sessionDeducted', 'remainingSessionsAfter', 'checkInDate', 'checkInHour',
-          'method', 'qrToken', 'overrideExpired', 'overrideReason',
-          'overrideApprovedBy', 'overrideApprovedByName',
-          'visitSeq', 'visitStatus', 'checkOutAt', 'checkOutDate',
-          'checkOutMethod', 'checkOutBy', 'checkOutByName',
-          'sportId', 'sportName', 'subjectRole',
-          'geofenceChecked', 'geofenceDistanceMeters', 'isOfflineQueued',
-          'status', 'voidReason', 'voidedAt', 'voidedBy', 'recordedBy', 'recordedByName', 'createdAt'
-        ])
+      return hasBaseAndOptKeys(data, ['id', 'memberId', 'memberName', 'memberPhone', 'assignedCoachId', 'subscriptionId', 'subscriptionPlanName', 'subscriptionStatusAtCheckIn', 'sessionDeducted', 'remainingSessionsAfter', 'checkInDate', 'checkInHour', 'method', 'qrToken', 'overrideExpired', 'overrideReason', 'status', 'voidReason', 'voidedAt', 'voidedBy', 'recordedBy', 'recordedByName', 'createdAt'], ['overrideApprovedBy', 'overrideApprovedByName', 'visitSeq', 'visitStatus', 'checkOutAt', 'checkOutDate', 'checkOutMethod', 'checkOutBy', 'checkOutByName', 'sportId', 'sportName', 'subjectRole', 'geofenceChecked', 'geofenceDistanceMeters', 'isOfflineQueued'])
         && data.id == attendanceId
         && isValidId(data.memberId)
         && isValidString(data.memberName, 2, 100)
@@ -1404,31 +1344,31 @@ service cloud.firestore {
         && isValidString(data.subscriptionPlanName, 0, 100)
         && data.subscriptionStatusAtCheckIn in ['none', 'active', 'expiring', 'expired', 'frozen', 'cancelled']
         && data.sessionDeducted is bool
-        && data.remainingSessionsAfter is int && data.remainingSessionsAfter >= 0 && data.remainingSessionsAfter <= 1000
+        && isIntRange(data.remainingSessionsAfter, 0, 1000)
         && isValidDateStr(data.checkInDate)
-        && data.checkInHour is int && data.checkInHour >= 0 && data.checkInHour <= 23
+        && isIntRange(data.checkInHour, 0, 23)
         && data.method in ['qr', 'personal_qr', 'manual']
         && isValidString(data.qrToken, 0, 64)
         && data.overrideExpired is bool
         && isValidString(data.overrideReason, 0, 200)
-        && (!('overrideApprovedBy' in data) || isValidString(data.overrideApprovedBy, 0, 128))
-        && (!('overrideApprovedByName' in data) || isValidString(data.overrideApprovedByName, 0, 100))
-        && (!('visitSeq' in data) || (data.visitSeq is int && data.visitSeq >= 1 && data.visitSeq <= 100000))
-        && (!('visitStatus' in data) || data.visitStatus in ['open', 'closed', 'auto_closed'])
+        && (optStr(data, 'overrideApprovedBy', 0, 128))
+        && (optStr(data, 'overrideApprovedByName', 0, 100))
+        && (optInt(data, 'visitSeq', 1, 100000))
+        && (optEnum(data, 'visitStatus', ['open', 'closed', 'auto_closed']))
         && (!('checkOutAt' in data) || data.checkOutAt == null || data.checkOutAt is timestamp)
         && (!('checkOutDate' in data) || data.checkOutDate == '' || isValidDateStr(data.checkOutDate))
-        && (!('checkOutMethod' in data) || data.checkOutMethod in ['qr', 'manual', 'auto', ''])
-        && (!('checkOutBy' in data) || isValidString(data.checkOutBy, 0, 128))
-        && (!('checkOutByName' in data) || isValidString(data.checkOutByName, 0, 100))
-        && (!('sportId' in data) || isValidString(data.sportId, 0, 128))
-        && (!('sportName' in data) || isValidString(data.sportName, 0, 100))
-        && (!('subjectRole' in data) || data.subjectRole in ['trainee', 'coach', 'staff'])
-        && (!('geofenceChecked' in data) || data.geofenceChecked is bool)
-        && (!('geofenceDistanceMeters' in data) || (data.geofenceDistanceMeters is int && data.geofenceDistanceMeters >= -1 && data.geofenceDistanceMeters <= 100000))
-        && (!('isOfflineQueued' in data) || data.isOfflineQueued is bool)
+        && (optEnum(data, 'checkOutMethod', ['qr', 'manual', 'auto', '']))
+        && (optStr(data, 'checkOutBy', 0, 128))
+        && (optStr(data, 'checkOutByName', 0, 100))
+        && (optStr(data, 'sportId', 0, 128))
+        && (optStr(data, 'sportName', 0, 100))
+        && (optEnum(data, 'subjectRole', ['trainee', 'coach', 'staff']))
+        && (optBool(data, 'geofenceChecked'))
+        && (optInt(data, 'geofenceDistanceMeters', -1, 100000))
+        && (optBool(data, 'isOfflineQueued'))
         && data.status in ['valid', 'voided']
         && isValidString(data.voidReason, 0, 300)
-        && (data.voidedAt == null || data.voidedAt is timestamp)
+        && isOptTs(data.voidedAt)
         && isValidString(data.voidedBy, 0, 128)
         && isValidId(data.recordedBy)
         && isValidString(data.recordedByName, 1, 100)
@@ -1448,31 +1388,27 @@ service cloud.firestore {
         && isValidString(data.sportId, 0, 128)
         && isValidString(data.sportName, 0, 100)
         && isValidId(data.activeAttendanceId)
-        && data.visitSeq is int && data.visitSeq >= 1 && data.visitSeq <= 100000
+        && isIntRange(data.visitSeq, 1, 100000)
         && data.status in ['open', 'closed', 'auto_closed']
         && isValidDateStr(data.checkInDate)
-        && data.checkInHour is int && data.checkInHour >= 0 && data.checkInHour <= 23
+        && isIntRange(data.checkInHour, 0, 23)
         && data.checkedInAt is timestamp
-        && (data.checkOutAt == null || data.checkOutAt is timestamp)
+        && isOptTs(data.checkOutAt)
         && isValidString(data.lastQrCode, 0, 64)
         && data.updatedAt == request.time;
     }
 
     function isValidAttendanceSummaryRollup(data, periodKey) {
-      return hasKeys(data, ['periodKey', 'updatedAt'], [
-          'periodKey', 'totalCheckIns', 'totalCheckOuts',
-          'qrCheckIns', 'personalQrCheckIns', 'manualCheckIns',
-          'autoClosedCount', 'voidedCount', 'hourCounts', 'sportCounts', 'updatedAt'
-        ])
+      return hasBaseAndOptKeys(data, ['periodKey', 'updatedAt'], ['totalCheckIns', 'totalCheckOuts', 'qrCheckIns', 'personalQrCheckIns', 'manualCheckIns', 'autoClosedCount', 'voidedCount', 'hourCounts', 'sportCounts'])
         && isValidString(data.periodKey, 7, 10)
         && data.periodKey == periodKey
-        && (!('totalCheckIns' in data) || (data.totalCheckIns is int && data.totalCheckIns >= 0))
-        && (!('totalCheckOuts' in data) || (data.totalCheckOuts is int && data.totalCheckOuts >= 0))
-        && (!('qrCheckIns' in data) || (data.qrCheckIns is int && data.qrCheckIns >= 0))
-        && (!('personalQrCheckIns' in data) || (data.personalQrCheckIns is int && data.personalQrCheckIns >= 0))
-        && (!('manualCheckIns' in data) || (data.manualCheckIns is int && data.manualCheckIns >= 0))
-        && (!('autoClosedCount' in data) || (data.autoClosedCount is int && data.autoClosedCount >= 0))
-        && (!('voidedCount' in data) || (data.voidedCount is int && data.voidedCount >= 0))
+        && ((!('totalCheckIns' in data) || (data.totalCheckIns is int && data.totalCheckIns >= 0)))
+        && ((!('totalCheckOuts' in data) || (data.totalCheckOuts is int && data.totalCheckOuts >= 0)))
+        && ((!('qrCheckIns' in data) || (data.qrCheckIns is int && data.qrCheckIns >= 0)))
+        && ((!('personalQrCheckIns' in data) || (data.personalQrCheckIns is int && data.personalQrCheckIns >= 0)))
+        && ((!('manualCheckIns' in data) || (data.manualCheckIns is int && data.manualCheckIns >= 0)))
+        && ((!('autoClosedCount' in data) || (data.autoClosedCount is int && data.autoClosedCount >= 0)))
+        && ((!('voidedCount' in data) || (data.voidedCount is int && data.voidedCount >= 0)))
         && (!('hourCounts' in data) || data.hourCounts is map)
         && (!('sportCounts' in data) || data.sportCounts is map)
         && data.updatedAt == request.time;
@@ -1501,15 +1437,7 @@ service cloud.firestore {
     }
 
     function isValidWorkoutPlan(data, planId) {
-      return hasKeys(data, [
-          'id', 'memberId', 'memberName', 'coachId', 'coachName', 'title',
-          'goal', 'scheduleSummary', 'instructions', 'exercises', 'active',
-          'createdAt', 'updatedAt', 'createdBy'
-        ], [
-          'id', 'memberId', 'memberName', 'coachId', 'coachName', 'title',
-          'goal', 'scheduleSummary', 'instructions', 'dietNotes', 'exercises', 'active',
-          'createdAt', 'updatedAt', 'createdBy'
-        ])
+      return hasBaseAndOptKeys(data, ['id', 'memberId', 'memberName', 'coachId', 'coachName', 'title', 'goal', 'scheduleSummary', 'instructions', 'exercises', 'active', 'createdAt', 'updatedAt', 'createdBy'], ['dietNotes'])
         && data.id == planId
         && isValidId(data.memberId)
         && isValidString(data.memberName, 2, 100)
@@ -1519,7 +1447,7 @@ service cloud.firestore {
         && isValidString(data.goal, 0, 160)
         && isValidString(data.scheduleSummary, 0, 200)
         && isValidString(data.instructions, 0, 2000)
-        && (!('dietNotes' in data) || isValidString(data.dietNotes, 0, 2000))
+        && (optStr(data, 'dietNotes', 0, 2000))
         && isValidStringList(data.exercises, 0, 40)
         && data.active is bool
         && data.createdAt is timestamp
@@ -1542,7 +1470,7 @@ service cloud.firestore {
         && isValidString(data.instructions, 0, 2000)
         && isValidString(data.dietNotes, 0, 2000)
         && isValidStringList(data.exercises, 0, 40)
-        && data.usageCount is int && data.usageCount >= 0 && data.usageCount <= 10000
+        && isIntRange(data.usageCount, 0, 10000)
         && data.active is bool
         && isValidArchiveMeta(data)
         && data.createdAt is timestamp
@@ -1570,7 +1498,7 @@ service cloud.firestore {
         && isValidString(data.body, 2, 1000)
         && isValidString(data.linkTab, 0, 40)
         && data.isRead is bool
-        && (data.readAt == null || data.readAt is timestamp)
+        && isOptTs(data.readAt)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1587,7 +1515,7 @@ service cloud.firestore {
         && data.audienceType in ['all', 'role', 'sport']
         && data.targetRole in ['', 'admin', 'staff', 'coach', 'trainee']
         && (data.audienceType != 'role' || data.targetRole != '')
-        && (data.targetSportId == '' || isValidId(data.targetSportId))
+        && isOptId(data.targetSportId)
         && isValidString(data.targetSportName, 0, 80)
         && (data.audienceType != 'sport' || data.targetSportId != '')
         && isValidDateStr(data.expiresAt)
@@ -1654,30 +1582,22 @@ service cloud.firestore {
     }
 
     function isValidLeaderboardEntry(data, memberId) {
-      return hasKeys(data, [
-          'memberId', 'displayName', 'photoUrl', 'optedIn', 'monthKey',
-          'monthlyCheckIns', 'currentStreakDays', 'totalCheckIns', 'badgesCount', 'updatedAt'
-        ], [
-          'memberId', 'displayName', 'photoUrl', 'optedIn', 'monthKey',
-          'monthlyCheckIns', 'currentStreakDays', 'totalCheckIns', 'badgesCount',
-          'monthlyPoints', 'monthlyGoalVisits', 'monthlyConsistencyPct', 'lifetimePoints', 'level',
-          'updatedAt'
-        ])
+      return hasBaseAndOptKeys(data, ['memberId', 'displayName', 'photoUrl', 'optedIn', 'monthKey', 'monthlyCheckIns', 'currentStreakDays', 'totalCheckIns', 'badgesCount', 'updatedAt'], ['monthlyPoints', 'monthlyGoalVisits', 'monthlyConsistencyPct', 'lifetimePoints', 'level'])
         && data.memberId == memberId
         && isValidString(data.displayName, 2, 100)
         && isValidPhotoUrl(data.photoUrl)
         && data.optedIn is bool
         && isValidMonthKey(data.monthKey)
-        && data.monthlyCheckIns is int && data.monthlyCheckIns >= 0 && data.monthlyCheckIns <= 62
-        && data.currentStreakDays is int && data.currentStreakDays >= 0 && data.currentStreakDays <= 3650
-        && data.totalCheckIns is int && data.totalCheckIns >= 0 && data.totalCheckIns <= 100000
+        && isIntRange(data.monthlyCheckIns, 0, 62)
+        && isIntRange(data.currentStreakDays, 0, 3650)
+        && isIntRange(data.totalCheckIns, 0, 100000)
         && data.monthlyCheckIns <= data.totalCheckIns
-        && data.badgesCount is int && data.badgesCount >= 0 && data.badgesCount <= 20
-        && (!('monthlyPoints' in data) || ('lifetimePoints' in data && data.monthlyPoints is int && data.monthlyPoints >= 0 && data.monthlyPoints <= 50000))
-        && (!('monthlyGoalVisits' in data) || (data.monthlyGoalVisits is int && data.monthlyGoalVisits >= 1 && data.monthlyGoalVisits <= 62))
-        && (!('monthlyConsistencyPct' in data) || (data.monthlyConsistencyPct is int && data.monthlyConsistencyPct >= 0 && data.monthlyConsistencyPct <= 100 && (data.monthlyCheckIns > 0 || data.monthlyConsistencyPct == 0)))
-        && (!('lifetimePoints' in data) || (data.lifetimePoints is int && data.lifetimePoints >= 0 && data.lifetimePoints <= 10000000))
-        && (!('level' in data) || data.level in ['bronze', 'silver', 'gold', 'platinum'])
+        && isIntRange(data.badgesCount, 0, 20)
+        && (!('monthlyPoints' in data) || ('lifetimePoints' in data && isIntRange(data.monthlyPoints, 0, 50000)))
+        && (optInt(data, 'monthlyGoalVisits', 1, 62))
+        && (!('monthlyConsistencyPct' in data) || (isIntRange(data.monthlyConsistencyPct, 0, 100) && (data.monthlyCheckIns > 0 || data.monthlyConsistencyPct == 0)))
+        && (optInt(data, 'lifetimePoints', 0, 10000000))
+        && (optEnum(data, 'level', ['bronze', 'silver', 'gold', 'platinum']))
         && data.updatedAt == request.time;
     }
 
@@ -1687,13 +1607,13 @@ service cloud.firestore {
           'activeHourCount', 'prevHour', 'prevHourCount', 'manualOverrideCount', 'updatedAt'
         ])
         && isValidDateStr(data.dateKey)
-        && data.capacity is number && data.capacity >= 10 && data.capacity <= 1000
-        && data.todayTotalCheckIns is number && data.todayTotalCheckIns >= 0 && data.todayTotalCheckIns <= 10000
-        && data.activeHour is number && data.activeHour >= 0 && data.activeHour <= 23
-        && data.activeHourCount is number && data.activeHourCount >= 0 && data.activeHourCount <= 1000
-        && data.prevHour is number && data.prevHour >= -1 && data.prevHour <= 23
-        && data.prevHourCount is number && data.prevHourCount >= 0 && data.prevHourCount <= 1000
-        && data.manualOverrideCount is number && data.manualOverrideCount >= -1 && data.manualOverrideCount <= 1000
+        && isNumRange(data.capacity, 10, 1000)
+        && isNumRange(data.todayTotalCheckIns, 0, 10000)
+        && isNumRange(data.activeHour, 0, 23)
+        && isNumRange(data.activeHourCount, 0, 1000)
+        && isNumRange(data.prevHour, -1, 23)
+        && isNumRange(data.prevHourCount, 0, 1000)
+        && isNumRange(data.manualOverrideCount, -1, 1000)
         && data.updatedAt == request.time;
     }
 
@@ -1702,11 +1622,11 @@ service cloud.firestore {
           'staffExpenseLimitEgp', 'receiptPrefix', 'currencyUnit',
           'requireReferenceForNonCash', 'defaultOpeningBalanceEgp', 'updatedAt', 'updatedBy'
         ])
-        && data.staffExpenseLimitEgp is int && data.staffExpenseLimitEgp >= 0 && data.staffExpenseLimitEgp <= 100000
-        && isValidString(data.receiptPrefix, 2, 12) && data.receiptPrefix.matches('^[A-Z0-9]{2,12}$')
+        && isIntRange(data.staffExpenseLimitEgp, 0, 100000)
+        && data.receiptPrefix is string && data.receiptPrefix.matches('^[A-Z0-9]{2,12}$')
         && data.currencyUnit == 'EGP'
         && data.requireReferenceForNonCash is bool
-        && data.defaultOpeningBalanceEgp is int && data.defaultOpeningBalanceEgp >= 0 && data.defaultOpeningBalanceEgp <= 1000000
+        && isIntRange(data.defaultOpeningBalanceEgp, 0, 1000000)
         && data.updatedAt == request.time
         && data.updatedBy == request.auth.uid;
     }
@@ -1719,11 +1639,11 @@ service cloud.firestore {
         && data.id == categoryId
         && isValidString(data.name, 2, 80)
         && isValidString(data.nameLower, 2, 100)
-        && isValidString(data.code, 2, 40) && data.code.matches('^[a-z0-9_]{2,40}$')
+        && data.code is string && data.code.matches('^[a-z0-9_]{2,40}$')
         && isValidString(data.description, 0, 300)
-        && data.defaultAmountEgp is int && data.defaultAmountEgp >= 0 && data.defaultAmountEgp <= 1000000
+        && isIntRange(data.defaultAmountEgp, 0, 1000000)
         && data.active is bool
-        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500
+        && isIntRange(data.sortOrder, 0, 500)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy);
@@ -1738,14 +1658,14 @@ service cloud.firestore {
         && data.id == categoryId
         && isValidString(data.name, 2, 80)
         && isValidString(data.nameLower, 2, 100)
-        && isValidString(data.code, 2, 40) && data.code.matches('^[a-z0-9_]{2,40}$')
+        && data.code is string && data.code.matches('^[a-z0-9_]{2,40}$')
         && isValidString(data.description, 0, 300)
         && data.isRecurring is bool
-        && data.recurringAmountEgp is int && data.recurringAmountEgp >= 0 && data.recurringAmountEgp <= 1000000
-        && data.recurringDayOfMonth is int && data.recurringDayOfMonth >= 1 && data.recurringDayOfMonth <= 28
+        && isIntRange(data.recurringAmountEgp, 0, 1000000)
+        && isIntRange(data.recurringDayOfMonth, 1, 28)
         && isValidString(data.defaultVendor, 0, 100)
         && data.active is bool
-        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500
+        && isIntRange(data.sortOrder, 0, 500)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy);
@@ -1754,7 +1674,7 @@ service cloud.firestore {
     function isValidReceiptCounter(data, yearKey) {
       return hasExactKeys(data, ['year', 'lastNumber', 'updatedAt'])
         && data.year is string && data.year.matches('^[0-9]{4}$') && data.year == yearKey
-        && data.lastNumber is int && data.lastNumber >= 1 && data.lastNumber <= 999999
+        && isIntRange(data.lastNumber, 1, 999999)
         && data.updatedAt == request.time;
     }
 
@@ -1769,12 +1689,12 @@ service cloud.firestore {
         && isValidId(data.memberId)
         && isValidString(data.memberName, 2, 100)
         && isValidString(data.memberPhone, 0, 20)
-        && data.installmentNumber is int && data.installmentNumber >= 1 && data.installmentNumber <= 60
+        && isIntRange(data.installmentNumber, 1, 60)
         && isValidDateStr(data.dueDate)
         && data.amountEgp is int && data.amountEgp > 0 && data.amountEgp <= 500000
         && data.paidAmountEgp is int && data.paidAmountEgp >= 0 && data.paidAmountEgp <= data.amountEgp
         && data.status in ['pending', 'paid', 'partial', 'cancelled']
-        && (data.paymentId == '' || isValidId(data.paymentId))
+        && isOptId(data.paymentId)
         && isValidString(data.notes, 0, 300)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
@@ -1789,9 +1709,9 @@ service cloud.firestore {
         && isValidMonthKey(data.id) && data.id == runId
         && isValidMonthKey(data.monthKey) && data.monthKey == runId
         && data.status in ['draft', 'finalized']
-        && data.totalNetEgp is int && data.totalNetEgp >= 0 && data.totalNetEgp <= 10000000
-        && data.totalPaidEgp is int && data.totalPaidEgp >= 0 && data.totalPaidEgp <= 10000000
-        && data.itemsCount is int && data.itemsCount >= 0 && data.itemsCount <= 500
+        && isIntRange(data.totalNetEgp, 0, 10000000)
+        && isIntRange(data.totalPaidEgp, 0, 10000000)
+        && isIntRange(data.itemsCount, 0, 500)
         && isValidString(data.notes, 0, 400)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
@@ -1814,7 +1734,7 @@ service cloud.firestore {
         && isValidString(data.employeeName, 2, 100)
         && data.employeeRole in ['coach', 'staff']
         && data.salaryType in ['fixed', 'commission_per_member', 'commission_per_session', 'mixed']
-        && (!('commissionBasis' in data) || data.commissionBasis in ['member', 'session', 'none'])
+        && (optEnum(data, 'commissionBasis', ['member', 'session', 'none']))
         && isIntRange(data.baseAmountEgp, 0, 500000)
         && isIntRange(data.commissionUnits, 0, 5000)
         && isIntRange(data.commissionRateEgp, 0, 500000)
@@ -1936,19 +1856,19 @@ service cloud.firestore {
         && data.source == 'public_join_form'
         && isValidDateStr(data.submittedDate)
         && data.status in ['new', 'contacted', 'converted', 'rejected', 'archived']
-        && (data.assignedStaffUid == '' || isValidId(data.assignedStaffUid))
+        && isOptId(data.assignedStaffUid)
         && isValidString(data.assignedStaffName, 0, 100)
         && isValidString(data.staffNotes, 0, 500)
         && isValidString(data.statusReason, 0, 300)
-        && (data.convertedMemberId == '' || isValidId(data.convertedMemberId))
-        && (data.convertedAt == null || data.convertedAt is timestamp)
+        && isOptId(data.convertedMemberId)
+        && isOptTs(data.convertedAt)
         && data.flaggedForDeletion is bool
         && isValidString(data.flaggedReason, 0, 300)
-        && (data.archivedAt == null || data.archivedAt is timestamp)
-        && (data.archivedBy == '' || isValidId(data.archivedBy))
+        && isOptTs(data.archivedAt)
+        && isOptId(data.archivedBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
-        && (data.updatedBy == '' || isValidId(data.updatedBy));
+        && isOptId(data.updatedBy);
     }
 
     function isValidPointsSettings(data) {
@@ -2016,9 +1936,9 @@ service cloud.firestore {
         ]
         && data.points is int && data.points != 0 && data.points >= -10000 && data.points <= 10000
         && isValidString(data.reason, 0, 300)
-        && (data.attendanceId == '' || isValidId(data.attendanceId))
-        && (data.rewardId == '' || isValidId(data.rewardId))
-        && (data.redemptionId == '' || isValidId(data.redemptionId))
+        && isOptId(data.attendanceId)
+        && isOptId(data.rewardId)
+        && isOptId(data.redemptionId)
         && isValidMonthKey(data.monthKey)
         && isValidDateStr(data.dateKey)
         && data.dateKey[0:7] == data.monthKey

@@ -41,6 +41,7 @@
         "joinFormWelcomeText": { "type": "string", "minLength": 0, "maxLength": 500 },
         "joinFormRetentionDays": { "type": "integer" },
         "whatsappTemplateJoinReply": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "checkInDiagnosticsEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
       },
@@ -48,6 +49,17 @@
         "gymName", "gymNameEn", "phone", "address", "timezone",
         "currency", "workingHours", "updatedAt", "updatedBy"
       ]
+    },
+    "KioskStatus": {
+      "title": "KioskStatus",
+      "description": "Zero-secret reception kiosk active/expiry metadata (no code or pinCode) for friendly expired-code pre-flight checks.",
+      "type": "object",
+      "properties": {
+        "active": { "type": "boolean" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["active", "expiresAt", "updatedAt"]
     },
     "PublicGymProfile": {
       "title": "PublicGymProfile",
@@ -1652,6 +1664,7 @@
     "/leaderboardEntries/{memberId}": { "schema": { "$ref": "#/entities/LeaderboardEntry" }, "description": "Opt-in privacy-safe monthly leaderboard & streaks." },
     "/leaderboardMonthly/{monthKey}": { "schema": { "$ref": "#/entities/LeaderboardMonthlySummary" }, "description": "Pre-aggregated monthly opt-in leaderboard rankings & top-3 prizes." },
     "/summary/gymCrowd": { "schema": { "$ref": "#/entities/GymCrowdSummary" }, "description": "Live gym crowd occupancy summary readable by all active users." },
+    "/summary/kioskStatus": { "schema": { "$ref": "#/entities/KioskStatus" }, "description": "Zero-secret kiosk active/expiry status readable by active users." },
     "/system/financeSettings": { "schema": { "$ref": "#/entities/FinanceSettings" }, "description": "Admin-managed finance configuration and staff expense limits." },
     "/incomeCategories/{categoryId}": { "schema": { "$ref": "#/entities/ManagedIncomeCategory" }, "description": "Managed non-subscription income categories." },
     "/expenseCategories/{categoryId}": { "schema": { "$ref": "#/entities/ManagedExpenseCategory" }, "description": "Managed expense categories with monthly recurring templates." },

@@ -1683,7 +1683,11 @@ export async function recordEmployeeShiftQrCheckIn(
   if (!employee.active) {
     throw new Error('حسابك معطّل حالياً ولا يمكن تسجيل حضور الوردية.');
   }
+  const resolvedSettings = resolveSystemSettings(settingsInput);
+  const diag = Boolean(resolvedSettings.checkInDiagnosticsEnabled);
+
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    logCheckInDiagnostic(diag, 'shift_online_check', 'fail', { reason: 'offline' });
     throw new Error(
       'تسجيل حضور الوردية الذاتي عبر QR يتطلب اتصالاً بالإنترنت للتحقق من الرمز الدوّار. عند انقطاع الشبكة يمكن لمدير النظام أو موظف الاستقبال تسجيلك يدوياً.'
     );
@@ -1691,20 +1695,44 @@ export async function recordEmployeeShiftQrCheckIn(
 
   const code = extractQrCodeValue(rawQrOrPin);
   if (code.length < 6 || code.length > 64) {
+    logCheckInDiagnostic(diag, 'shift_code_format', 'fail', { codeLength: code.length });
     throw new Error(
       'الرمز غير صالح. امسح كود QR الظاهر على شاشة الاستقبال أو أدخل الرمز المكوّن من 6 أرقام.'
     );
   }
 
+  await checkKioskStatusPreflight(diag);
+
   const geofence = await verifySoftGeofence(settingsInput);
   if (!geofence.withinRange) {
+    logCheckInDiagnostic(diag, 'shift_geofence', 'fail', {
+      distanceMeters: geofence.distanceMeters,
+    });
     throw new Error(
       geofence.errorMessage || 'تعذر تأكيد تواجدك داخل النطاق الجغرافي للنادي.'
     );
   }
 
-  const existingOpen = await getOpenVisitForMember(employee.uid);
+  let existingOpen: OpenVisitRecord | null = null;
+  try {
+    const openSnap = await getDocFresh(doc(db, 'openVisits', employee.uid));
+    if (openSnap.exists()) {
+      existingOpen = openSnap.data() as OpenVisitRecord;
+    }
+  } catch (err) {
+    logCheckInDiagnostic(diag, 'shift_open_visit_check', 'fail', {
+      path: `openVisits/${employee.uid}`,
+      errorCode: extractFirebaseErrorCode(err) || 'read_error',
+    });
+    throw new Error(mapSelfCheckInErrorToArabic(err, 'shift'));
+  }
+
   if (existingOpen && existingOpen.status === 'open') {
+    logCheckInDiagnostic(diag, 'shift_open_visit_check', 'fail', {
+      path: `openVisits/${employee.uid}`,
+      reason: 'already_open',
+      visitSeq: existingOpen.visitSeq,
+    });
     throw new Error(
       'ورديتك مسجّلة دخول حالياً بالفعل! يمكنك تسجيل الانصراف عبر QR الكيوسك عند انتهاء الوردية.'
     );
@@ -1805,7 +1833,14 @@ export async function recordEmployeeShiftQrCheckIn(
 
   try {
     await batch.commit();
+    logCheckInDiagnostic(diag, 'shift_batch_commit', 'ok', {
+      attendanceId: deterministicId,
+    });
   } catch (err) {
+    logCheckInDiagnostic(diag, 'shift_batch_commit', 'fail', {
+      errorCode: extractFirebaseErrorCode(err) || 'commit_failed',
+      attendanceId: deterministicId,
+    });
     throw new Error(mapSelfCheckInErrorToArabic(err, 'shift'));
   }
 
@@ -1825,12 +1860,17 @@ export async function recordEmployeeShiftQrCheckIn(
  */
 export async function recordSelfQrCheckOut(
   subject: UserAccount,
-  rawQrOrPin: string
+  rawQrOrPin: string,
+  settingsInput?: SystemSettings | null
 ): Promise<{
   attendanceId: string;
   pointsAwarded?: AwardAttendancePointsResult | null;
 }> {
+  const resolvedSettings = resolveSystemSettings(settingsInput);
+  const diag = Boolean(resolvedSettings.checkInDiagnosticsEnabled);
+
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    logCheckInDiagnostic(diag, 'checkout_online_check', 'fail', { reason: 'offline' });
     throw new Error(
       'تسجيل الانصراف الذاتي عبر QR يتطلب اتصالاً بالإنترنت. يرجى مراجعة الاستقبال عند انقطاع الشبكة.'
     );
@@ -1838,15 +1878,35 @@ export async function recordSelfQrCheckOut(
 
   const code = extractQrCodeValue(rawQrOrPin);
   if (code.length < 6 || code.length > 64) {
+    logCheckInDiagnostic(diag, 'checkout_code_format', 'fail', { codeLength: code.length });
     throw new Error(
       'الرمز غير صالح. امسح كود QR الظاهر على شاشة الاستقبال أو أدخل الرمز المكوّن من 6 أرقام لتسجيل الانصراف.'
     );
   }
 
+  await checkKioskStatusPreflight(diag);
+
   const subjectEntityId =
     subject.role === 'trainee' ? getMemberIdForUser(subject) : subject.uid;
-  const openVisit = await getOpenVisitForMember(subjectEntityId);
+  let openVisit: OpenVisitRecord | null = null;
+  try {
+    const openSnap = await getDocFresh(doc(db, 'openVisits', subjectEntityId));
+    if (openSnap.exists()) {
+      openVisit = openSnap.data() as OpenVisitRecord;
+    }
+  } catch (err) {
+    logCheckInDiagnostic(diag, 'checkout_open_visit_check', 'fail', {
+      path: `openVisits/${subjectEntityId}`,
+      errorCode: extractFirebaseErrorCode(err) || 'read_error',
+    });
+    throw new Error(mapSelfCheckInErrorToArabic(err, 'checkout'));
+  }
+
   if (!openVisit || openVisit.status !== 'open') {
+    logCheckInDiagnostic(diag, 'checkout_open_visit_check', 'fail', {
+      path: `openVisits/${subjectEntityId}`,
+      reason: 'no_open_visit',
+    });
     throw new Error(
       subject.role === 'trainee'
         ? 'لا توجد زيارة مفتوحة مسجّلة لك الآن في الصالة.'
@@ -1912,7 +1972,14 @@ export async function recordSelfQrCheckOut(
 
   try {
     await batch.commit();
+    logCheckInDiagnostic(diag, 'checkout_batch_commit', 'ok', {
+      attendanceId: openVisit.activeAttendanceId,
+    });
   } catch (err) {
+    logCheckInDiagnostic(diag, 'checkout_batch_commit', 'fail', {
+      errorCode: extractFirebaseErrorCode(err) || 'commit_failed',
+      attendanceId: openVisit.activeAttendanceId,
+    });
     throw new Error(mapSelfCheckInErrorToArabic(err, 'checkout'));
   }
 

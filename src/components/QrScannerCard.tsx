@@ -120,7 +120,7 @@ export const QrScannerCard: React.FC<QrScannerCardProps> = ({
 
       try {
         if (isCheckoutMode) {
-          const { pointsAwarded } = await recordSelfQrCheckOut(trainee, rawCode);
+          const { pointsAwarded } = await recordSelfQrCheckOut(trainee, rawCode, settings);
           stopCamera();
           setPinInput('');
 
