@@ -14,6 +14,7 @@ import {
   Settings,
   ShieldCheck,
   Ticket,
+  Trash2,
   Trophy,
   UserCheck,
   UserCircle,
@@ -23,7 +24,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { Phase1Tab } from '../components/RoleOverviewView';
-import type { UserRole } from '../types/auth';
+import { hasPermission, type PermissionKey } from './permissions';
+import type { UserAccount, UserRole } from '../types/auth';
 
 export type AppRouteId = Phase1Tab | 'more';
 
@@ -68,6 +70,13 @@ export interface NavRouteConfig {
   hideInMoreForRoles?: UserRole[];
   /** Show above collapsible groups in the desktop/tablet sidebar. */
   sidebarPrimary?: boolean;
+  /**
+   * Any-of permission keys required for `staff` accounts (admins always pass).
+   * When omitted, all active users of the listed `roles` can access the route.
+   */
+  requiredPermissions?: PermissionKey[];
+  /** Check requiredPermissions for coaches too (default false keeps coach self-service tabs open). */
+  enforcePermissionsForCoach?: boolean;
 }
 
 export const NAV_GROUPS: readonly NavGroupConfig[] = [
@@ -101,6 +110,7 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     sidebarPrimary: true,
     roleLabelOverride: { trainee: 'حضوري' },
     roleShortLabelOverride: { trainee: 'حضوري' },
+    requiredPermissions: ['attendance.kiosk', 'attendance.manual', 'attendance.corrections'],
     keywords: ['الحضور', 'حضوري', 'qr', 'تسجيل دخول', 'انصراف', 'attendance'],
   },
 
@@ -115,6 +125,7 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     group: 'members_subs',
     roleLabelOverride: { coach: 'متدربيني', trainee: 'عضويتي' },
     roleShortLabelOverride: { coach: 'متدربيني', trainee: 'عضويتي' },
+    requiredPermissions: ['members.view', 'members.create', 'members.edit', 'members.archive'],
     keywords: ['الأعضاء', 'الاعضاء', 'متدربين', 'متدربيني', 'عضويتي', 'members'],
   },
   {
@@ -125,6 +136,13 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     route: '/subscriptions',
     roles: ['admin', 'staff', 'coach', 'trainee'],
     group: 'members_subs',
+    requiredPermissions: [
+      'subscriptions.view',
+      'subscriptions.create',
+      'subscriptions.renew',
+      'subscriptions.freeze',
+      'subscriptions.cancel',
+    ],
     keywords: ['الاشتراكات', 'تجديد', 'تجميد', 'اشتراك', 'subscriptions'],
   },
   {
@@ -135,6 +153,12 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     route: '/plans',
     roles: ['admin', 'staff', 'coach', 'trainee'],
     group: 'members_subs',
+    requiredPermissions: [
+      'plans.manage',
+      'subscriptions.view',
+      'subscriptions.create',
+      'subscriptions.renew',
+    ],
     keywords: ['الباقات', 'الأسعار', 'باقات', 'plans', 'packages'],
   },
   {
@@ -146,6 +170,7 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     roles: ['admin', 'staff'],
     group: 'members_subs',
     badgeKey: 'newJoinRequests',
+    requiredPermissions: ['joinRequests.manage'],
     keywords: ['طلبات الانضمام', 'الطلبات', 'عملاء جدد', 'join', 'leads'],
   },
 
@@ -158,6 +183,7 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     route: '/coaches',
     roles: ['admin', 'staff'],
     group: 'training',
+    requiredPermissions: ['members.view', 'schedule.manage', 'sports.manage', 'payroll.view'],
     keywords: ['المدربون', 'المدربين', 'كباتن', 'coaches'],
   },
   {
@@ -168,6 +194,7 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     route: '/schedule',
     roles: ['admin', 'staff', 'coach', 'trainee'],
     group: 'training',
+    requiredPermissions: ['schedule.manage', 'attendance.manual', 'members.view'],
     keywords: ['الجدول', 'الجدول الأسبوعي', 'حصص', 'حجز', 'schedule', 'classes'],
   },
   {
@@ -178,6 +205,7 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     route: '/sports',
     roles: ['admin', 'staff', 'coach', 'trainee'],
     group: 'training',
+    requiredPermissions: ['sports.manage', 'schedule.manage', 'members.view'],
     keywords: ['الأنشطة', 'الرياضات', 'sports', 'activities'],
   },
   {
@@ -212,6 +240,7 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     roles: ['admin', 'staff', 'trainee'],
     group: 'community',
     featureFlag: 'rewardsEnabled',
+    requiredPermissions: ['rewards.approve', 'points.adjust'],
     keywords: ['المكافآت', 'القسائم', 'النقاط', 'جوائز', 'rewards', 'points', 'vouchers'],
   },
   {
@@ -235,6 +264,16 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     route: '/finance',
     roles: ['admin', 'staff'],
     group: 'finance_reports',
+    requiredPermissions: [
+      'payments.view',
+      'payments.record',
+      'payments.void',
+      'expenses.view',
+      'expenses.record',
+      'expenses.approve',
+      'payroll.view',
+      'reports.financial',
+    ],
     keywords: ['المالية', 'الخزينة', 'مصروفات', 'إيرادات', 'تقفيل', 'finance', 'cash'],
   },
   {
@@ -245,6 +284,7 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     route: '/reports',
     roles: ['admin', 'staff'],
     group: 'finance_reports',
+    requiredPermissions: ['reports.operational', 'reports.financial'],
     keywords: ['التقارير', 'إحصائيات', 'تحليلات', 'reports'],
   },
   {
@@ -267,6 +307,7 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     route: '/users',
     roles: ['admin', 'staff'],
     group: 'system',
+    requiredPermissions: ['users.manage', 'members.view'],
     keywords: ['الحسابات', 'المستخدمين', 'صلاحيات', 'users', 'accounts'],
   },
   {
@@ -275,8 +316,9 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     shortLabel: 'الإعدادات',
     icon: Settings,
     route: '/settings',
-    roles: ['admin'],
+    roles: ['admin', 'staff'],
     group: 'system',
+    requiredPermissions: ['settings.manage'],
     keywords: ['الإعدادات', 'إعدادات النادي', 'settings'],
   },
   {
@@ -285,9 +327,28 @@ export const NAV_ROUTES: readonly NavRouteConfig[] = [
     shortLabel: 'التدقيق',
     icon: ShieldCheck,
     route: '/audit',
-    roles: ['admin'],
+    roles: ['admin', 'staff'],
     group: 'system',
+    requiredPermissions: ['audit.view'],
     keywords: ['سجل التدقيق', 'التدقيق', 'مراقبة', 'audit', 'logs'],
+  },
+  {
+    id: 'recycleBin',
+    label: 'سلة المحذوفات',
+    shortLabel: 'المحذوفات',
+    icon: Trash2,
+    route: '/recycle-bin',
+    roles: ['admin', 'staff'],
+    group: 'system',
+    requiredPermissions: [
+      'members.archive',
+      'users.manage',
+      'plans.manage',
+      'sports.manage',
+      'schedule.manage',
+      'announcements.manage',
+    ],
+    keywords: ['سلة المحذوفات', 'المحذوفات', 'أرشيف', 'استرجاع', 'trash', 'recycle', 'archive'],
   },
 
   // Standalone Account Route (header avatar menu on md+ / trainee bottom bar)
@@ -346,6 +407,19 @@ function isFeatureEnabled(
   return value !== false;
 }
 
+function hasRoutePermission(
+  route: NavRouteConfig,
+  role: UserRole,
+  user?: UserAccount | null
+): boolean {
+  if (!route.requiredPermissions || route.requiredPermissions.length === 0) return true;
+  if (role === 'admin') return true;
+  if (role === 'trainee') return true;
+  if (role === 'coach' && !route.enforcePermissionsForCoach) return true;
+  if (!user) return true;
+  return route.requiredPermissions.some((perm) => hasPermission(user, perm));
+}
+
 export function getRouteConfig(id: AppRouteId): NavRouteConfig | undefined {
   return ROUTE_BY_ID.get(id);
 }
@@ -361,31 +435,43 @@ export function getRouteShortLabel(route: NavRouteConfig, role: UserRole): strin
 export function isRouteAllowed(
   id: AppRouteId,
   role: UserRole,
-  flags?: NavFeatureFlags
+  flags?: NavFeatureFlags,
+  user?: UserAccount | null
 ): boolean {
   const cfg = ROUTE_BY_ID.get(id);
   if (!cfg) return false;
-  return cfg.roles.includes(role) && isFeatureEnabled(cfg, flags);
+  return (
+    cfg.roles.includes(role) &&
+    isFeatureEnabled(cfg, flags) &&
+    hasRoutePermission(cfg, role, user)
+  );
 }
 
 export function getVisibleNavRoutes(
   role: UserRole,
-  flags?: NavFeatureFlags
+  flags?: NavFeatureFlags,
+  user?: UserAccount | null
 ): NavRouteConfig[] {
   return NAV_ROUTES.filter(
-    (item) => item.id !== 'more' && item.roles.includes(role) && isFeatureEnabled(item, flags)
+    (item) =>
+      item.id !== 'more' &&
+      item.roles.includes(role) &&
+      isFeatureEnabled(item, flags) &&
+      hasRoutePermission(item, role, user)
   );
 }
 
 export function getSidebarPrimaryRoutes(
   role: UserRole,
-  flags?: NavFeatureFlags
+  flags?: NavFeatureFlags,
+  user?: UserAccount | null
 ): NavRouteConfig[] {
   return NAV_ROUTES.filter(
     (item) =>
       item.sidebarPrimary &&
       item.roles.includes(role) &&
-      isFeatureEnabled(item, flags)
+      isFeatureEnabled(item, flags) &&
+      hasRoutePermission(item, role, user)
   );
 }
 
@@ -398,7 +484,8 @@ export interface GroupedNavSection {
 export function getGroupedNavSections(
   role: UserRole,
   flags?: NavFeatureFlags,
-  options?: { excludePrimary?: boolean; forMorePage?: boolean }
+  options?: { excludePrimary?: boolean; forMorePage?: boolean },
+  user?: UserAccount | null
 ): GroupedNavSection[] {
   const sections: GroupedNavSection[] = [];
   for (const group of NAV_GROUPS) {
@@ -407,6 +494,7 @@ export function getGroupedNavSections(
       if (item.id === 'more') return false;
       if (!item.roles.includes(role)) return false;
       if (!isFeatureEnabled(item, flags)) return false;
+      if (!hasRoutePermission(item, role, user)) return false;
       if (options?.excludePrimary && item.sidebarPrimary) return false;
       if (options?.forMorePage && item.hideInMoreForRoles?.includes(role)) return false;
       return true;
@@ -420,13 +508,19 @@ export function getGroupedNavSections(
 
 export function getMobileBottomBarItems(
   role: UserRole,
-  flags?: NavFeatureFlags
+  flags?: NavFeatureFlags,
+  user?: UserAccount | null
 ): NavRouteConfig[] {
   const ids = MOBILE_BOTTOM_BAR_BY_ROLE[role];
   const result: NavRouteConfig[] = [];
   for (const id of ids) {
     const cfg = ROUTE_BY_ID.get(id);
-    if (cfg && cfg.roles.includes(role) && isFeatureEnabled(cfg, flags)) {
+    if (
+      cfg &&
+      cfg.roles.includes(role) &&
+      isFeatureEnabled(cfg, flags) &&
+      hasRoutePermission(cfg, role, user)
+    ) {
       result.push(cfg);
     }
   }
@@ -435,10 +529,11 @@ export function getMobileBottomBarItems(
 
 export function getMoreMenuRouteIds(
   role: UserRole,
-  flags?: NavFeatureFlags
+  flags?: NavFeatureFlags,
+  user?: UserAccount | null
 ): AppRouteId[] {
   const bottomIds = new Set(MOBILE_BOTTOM_BAR_BY_ROLE[role]);
-  return getGroupedNavSections(role, flags, { forMorePage: true })
+  return getGroupedNavSections(role, flags, { forMorePage: true }, user)
     .flatMap((section) => section.items)
     .map((item) => item.id)
     .filter((id) => !bottomIds.has(id));
@@ -455,9 +550,10 @@ export function getBadgeCountForRoute(
 export function getMoreBadgeCount(
   role: UserRole,
   badges: NavBadges,
-  flags?: NavFeatureFlags
+  flags?: NavFeatureFlags,
+  user?: UserAccount | null
 ): number {
-  const hiddenIds = new Set(getMoreMenuRouteIds(role, flags));
+  const hiddenIds = new Set(getMoreMenuRouteIds(role, flags, user));
   let total = 0;
   // Count new join requests on More when joinRequests is tucked inside More
   if (hiddenIds.has('joinRequests')) {
@@ -501,12 +597,15 @@ export function loadLastVisitedRoute(uid: string): AppRouteId | null {
   }
 }
 
-export function loadSidebarCollapsed(): boolean {
-  if (typeof window === 'undefined') return false;
+export function loadSidebarCollapsed(): boolean | null {
+  if (typeof window === 'undefined') return null;
   try {
-    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1';
+    const raw = window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 

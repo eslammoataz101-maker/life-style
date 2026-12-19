@@ -17,6 +17,7 @@ import {
   type QueryConstraint,
   type Unsubscribe,
 } from 'firebase/firestore';
+import { hasPermission } from '../config/permissions';
 import {
   commitBatchWithSyncState,
   db,
@@ -493,7 +494,7 @@ export function subscribeNewJoinRequestsCount(
   viewer: UserAccount,
   onCount: (count: number) => void
 ): Unsubscribe {
-  if (!viewer.active || (viewer.role !== 'admin' && viewer.role !== 'staff')) {
+  if (!viewer.active || viewer.archived === true || !hasPermission(viewer, 'joinRequests.manage')) {
     onCount(0);
     return () => undefined;
   }

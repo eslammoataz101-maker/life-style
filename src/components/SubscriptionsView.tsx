@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { getMemberById } from '../services/membersService';
 import { getOperationsSummary } from '../services/sportsService';
+import { hasPermission } from '../config/permissions';
 import {
   diffDaysBetweenKeys,
   listPaymentsPaginated,
@@ -996,7 +997,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
                                 <Printer className="w-3.5 h-3.5" />
                                 <span>إيصال</span>
                               </button>
-                              {currentUser.role === 'admin' && p.status === 'completed' && p.kind !== 'reversal' && (
+                              {hasPermission(currentUser, 'payments.void') && p.status === 'completed' && p.kind !== 'reversal' && (
                                 <button
                                   type="button"
                                   onClick={() => setVoidPayTarget(p)}
@@ -1086,7 +1087,7 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
                           <Printer className="w-3.5 h-3.5" />
                           <span>طباعة إيصال</span>
                         </button>
-                        {currentUser.role === 'admin' && p.status === 'completed' && p.kind !== 'reversal' && (
+                        {hasPermission(currentUser, 'payments.void') && p.status === 'completed' && p.kind !== 'reversal' && (
                           <button
                             type="button"
                             onClick={() => setVoidPayTarget(p)}
@@ -1182,8 +1183,8 @@ export const SubscriptionsView: React.FC<SubscriptionsViewProps> = ({
         />
       )}
 
-      {/* Void Payment Modal (Admin Only) */}
-      {voidPayTarget && currentUser.role === 'admin' && (
+      {/* Void Payment Modal (payments.void permission) */}
+      {voidPayTarget && hasPermission(currentUser, 'payments.void') && (
         <VoidPaymentModal
           actorProfile={currentUser}
           payment={voidPayTarget}

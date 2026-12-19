@@ -21,6 +21,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { hasPermission } from '../config/permissions';
 import {
   loadReportsDashboard,
   resolveReportDateRange,
@@ -69,6 +70,7 @@ function interpolateWhatsappTemplate(
 export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
   const { settings } = useAuth();
   const isAdmin = currentUser.role === 'admin';
+  const canSeeFinancial = isAdmin || hasPermission(currentUser, 'reports.financial');
   const canAccess = currentUser.role === 'admin' || currentUser.role === 'staff';
   const resolvedSettings = useMemo(() => resolveSystemSettings(settings), [settings]);
   const gymName = resolvedSettings.gymName || 'LIFE STYLE GYM';
@@ -108,7 +110,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
     setExportingExcel(true);
     setError(null);
     try {
-      await exportReportsToExcel(data, gymName, isAdmin);
+      await exportReportsToExcel(data, gymName, canSeeFinancial);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تصدير ملف Excel.');
     } finally {
@@ -120,7 +122,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
     if (!data) return;
     setError(null);
     try {
-      exportReportsToPdf(data, gymName, isAdmin);
+      exportReportsToPdf(data, gymName, canSeeFinancial);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تجهيز ملف PDF للطباعة.');
     }
@@ -138,8 +140,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
     );
   }
 
-  const fin = isAdmin ? data?.adminFinancial ?? null : null;
-  const staffShift = !isAdmin ? data?.staffShiftSummary ?? null : null;
+  const fin = canSeeFinancial ? data?.adminFinancial ?? null : null;
+  const staffShift = !canSeeFinancial ? data?.staffShiftSummary ?? null : null;
 
   const paymentMethods = fin
     ? [
@@ -178,12 +180,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-5 border-b border-zinc-900">
         <div className="space-y-1">
           <p className="text-xs font-semibold text-[#C9A84C]">
-            {isAdmin ? 'تقارير تشغيلية ومالية شاملة' : 'تقارير تشغيلية (توقيت القاهرة)'}
+            {canSeeFinancial ? 'تقارير تشغيلية ومالية شاملة' : 'تقارير تشغيلية (توقيت القاهرة)'}
           </p>
           <h1 className="text-xl sm:text-2xl font-extrabold text-white">التقارير والإحصائيات</h1>
           <p className="text-xs sm:text-sm text-zinc-400">
             متابعة أداء الاشتراكات والأنشطة وأعباء المدربين وقوائم المتابعة
-            {isAdmin ? ' مع ملخص الإيرادات والمدفوعات والتصدير إلى Excel وPDF.' : ' مع التصدير إلى Excel وPDF.'}
+            {canSeeFinancial ? ' مع ملخص الإيرادات والمدفوعات والتصدير إلى Excel وPDF.' : ' مع التصدير إلى Excel وPDF.'}
           </p>
         </div>
 
@@ -363,7 +365,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
           </section>
 
           {/* 2. STRICTLY ADMIN-ONLY FINANCIAL & PROFIT SUMMARY */}
-          {isAdmin && fin && (
+          {canSeeFinancial && fin && (
             <section className="rounded-xl border border-[#C9A84C]/35 bg-[#0b0b0d] p-4 sm:p-6 space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-900">
                 <div className="flex items-center gap-2">
@@ -610,7 +612,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
           )}
 
           {/* 2B. STAFF OWN-SHIFT SUMMARY (Strictly limited to own shift entries) */}
-          {!isAdmin && staffShift && (
+          {!canSeeFinancial && staffShift && (
             <section className="rounded-xl border border-[#C9A84C]/30 bg-[#0b0b0d] p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-zinc-900">
                 <div className="flex items-center gap-2">
@@ -879,7 +881,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ currentUser }) => {
                         <span className="font-semibold text-zinc-200 truncate">{s.sportName}</span>
                         <span className="text-zinc-400 tabular-nums shrink-0">
                           <strong className="text-white">{s.activeCount}</strong> سارٍ / {s.totalCount}
-                          {isAdmin && typeof s.revenueEgp === 'number'
+                          {canSeeFinancial && typeof s.revenueEgp === 'number'
                             ? ` · ${formatEGP(s.revenueEgp)}`
                             : ''}
                         </span>

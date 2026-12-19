@@ -178,3 +178,56 @@
 106. **SPK-04 Clearing Another User's `mustChangePassword`**: User A updates `/users/userB` clearing `mustChangePassword` (`PERMISSION_DENIED`).
 107. **SPK-05 Staff Relinking `memberId` / `userUid` Without Admin**: Staff attempts to modify `members/{memberId}.userUid` or `/users/{uid}.memberId` (`PERMISSION_DENIED`; login reissue relinking is strictly Admin-only).
 
+---
+
+## 4. Custom Account Types, Granular Permissions (`hasPerm`), `superAdmin` & Safe Deletion
+
+### 4.1 Security Ceiling & `superAdmin`
+- Base roles stay immutable as the security ceiling: `admin`, `staff`, `coach`, `trainee`.
+- Only `admin` accounts may hold `superAdmin: true` (**مدير النظام**). The first bootstrapped admin is automatically marked `superAdmin: true` (`summary/accounts.activeSuperAdmins = 1`).
+- For pre-migration first admins whose `/users/{uid}` doc does not yet contain `superAdmin`, `rawIsSuperAdmin()` falls back to checking `/system/setup.firstAdminUid == request.auth.uid` so they are never locked out.
+- **Only `superAdmin`** can create or edit `admin` accounts, grant/remove the `superAdmin` flag, modify `/admins/{uid}`, or hard-delete an **already-archived** non-last user account document.
+- Protection against self-lockout and last-admin deletion: rules block disabling/archiving/deleting yourself, the last active `admin`, or the last active `superAdmin`.
+
+### 4.2 Per-User Permission Map & Rules `get()` Budget (Zero Extra Reads)
+- Each staff/coach account stores its granted permissions directly on `/users/{uid}.permissions` as a flat map of booleans (32 keys across `members`, `subscriptions`, `payments`, `expenses`, `payroll`, `reports`, `attendance`, `schedule`, `sports`, `plans`, `joinRequests`, `rewards`, `points`, `announcements`, `settings`, `users`, `audit`, `backup`).
+- `admin` holds all permissions implicitly. `trainee` accounts cannot store non-empty `permissions`.
+- **`get()`/`exists()` Budget**:
+  - Firestore caches every document read within a single rules evaluation.
+  - `userDoc(request.auth.uid)` is read once per request and cached.
+  - `rawHasPerm(perm)` and `hasPerm(perm)` inspect ONLY that cached caller user doc — **0 extra `get()` calls** over the previous `isAdminOrStaff()` check.
+  - `canGrantChangedPerms(beforePerms, afterPerms)` explicitly checks all 32 keys without loops or extra document lookups — **0 extra `get()` calls**.
+  - This keeps even complex coupled writes (`payments` + `subscriptions` + `receiptCounters` + `attendance` + `pointsLedger`) safely under Firestore's per-request read limit.
+
+### 4.3 Legacy Migration Fallback (Non-Breaking)
+- When an existing `staff` document has **no `permissions` field at all** (`!('permissions' in userData)`), `isLegacyStaffDefaultPerm(perm)` grants the 21 non-sensitive operational defaults (and **never** sensitive permissions such as `payments.void`, `expenses.approve`, `payroll.view`, `reports.financial`, `points.adjust`, `settings.manage`, `users.manage`, `audit.view`, `backup.export`, `members.archive`, `sports.manage`).
+- The moment an account is saved with an explicit `permissions` map (even `{}`), the fallback stops applying and only explicitly ticked keys (`true`) are permitted.
+
+### 4.4 Role Presets (`/rolePresets/{presetId}`)
+- Ready Arabic templates (`موظف استقبال`, `محاسب`, `مدير فرع`, `مدرب رئيسي`, `مدرب عادي`) and custom presets live in `/rolePresets/{presetId}`.
+- Applying a preset **copies** its permissions onto `/users/{uid}.permissions`; editing a preset later does not silently change existing accounts.
+- System presets (`isSystem == true`) cannot be deleted.
+
+### 4.5 Escalation Guards & Self-Edit Restrictions
+- A user with `users.manage` may only manage `staff`, `coach`, and `trainee` accounts — never `admin` or `superAdmin`.
+- A user with `users.manage` can only grant or revoke permissions they **themselves hold** (`canGrantChangedPerms`).
+- Nobody — not even an admin or `superAdmin` — can edit their own `role`, `permissions`, `superAdmin`, or `active` status.
+
+### 4.6 Safe Deletion & Spark-Plan Honest Limitation
+- `archived == true` accounts are blocked immediately at the rules layer because `isActiveUser()` requires `archived != true`.
+- Immutable ledger/operational records (`payments`, `expenses`, `otherIncome`, `coachPayouts`, `cashClosings`, `receiptCounters`, `payrollRuns`, `payrollItems`, `advances`, `deliveredClasses`, `pointsLedger`, `memberPointsSummary`, `attendance`, `attendanceCorrections`, `attendanceDaily`, `attendanceMonthly`, `auditLogs`, `reportsDaily`, `reportsMonthly`, `financeDaily`, `financeMonthly`, `summary/*`, `system/*`) permanently enforce `allow delete: if false`.
+- **Spark-Plan Limitation**: Without Cloud Functions or the Firebase Admin SDK, purging a Firestore `/users/{uid}` document **cannot delete the underlying Firebase Authentication user**. Because `isActiveUser()` rejects missing/archived user docs, the orphaned Auth user loses all Firestore access immediately, and the `superAdmin` receives a reminder to remove the Auth entry manually from the Firebase Console if desired.
+
+### 4.7 Custom Permissions, `superAdmin` & Safe Deletion Tests (RBAC-01 to RBAC-12)
+108. **RBAC-01 Staff Without `payments.void` Voiding a Payment**: Staff lacking `payments.void` transitions `/payments/pay1` to `voided` (`PERMISSION_DENIED`).
+109. **RBAC-02 Staff Editing Own Permissions**: Staff updates `/users/staff` adding `payments.void: true` (`PERMISSION_DENIED`).
+110. **RBAC-03 `users.manage` Granting Permission They Lack**: Delegate with `users.manage` (without `payroll.view`) grants `payroll.view: true` to another staff user (`PERMISSION_DENIED`).
+111. **RBAC-04 Non-`superAdmin` Creating an Admin**: Regular admin or `users.manage` delegate creates `/users/newAdmin` with `role: 'admin'` (`PERMISSION_DENIED`).
+112. **RBAC-05 Archived Trainee Accessing Data**: User with `archived: true` reads `/members/traineeA` or creates `/bookings/b1` (`PERMISSION_DENIED` by `isActiveUser()`).
+113. **RBAC-06 Hard-Deleting a Payment or Financial Ledger**: Even `superAdmin` deletes `/payments/pay1` or `/expenses/exp1` (`PERMISSION_DENIED`).
+114. **RBAC-07 Hard-Deleting Attendance, Points Ledger, or Audit Log**: Even `superAdmin` deletes `/attendance/att1`, `/pointsLedger/p1`, or `/auditLogs/log1` (`PERMISSION_DENIED`).
+115. **RBAC-08 Purging a Member With History**: Attempting `delete` on `/members/traineeWithPayments` (`PERMISSION_DENIED`; must archive/anonymize instead).
+116. **RBAC-09 Deleting or Disabling the Last `superAdmin`**: `superAdmin` tries to remove `superAdmin: true` or delete `/admins/superAdmin` when `activeSuperAdmins <= 1` (`PERMISSION_DENIED`).
+117. **RBAC-10 Coach Reading Payroll Without `payroll.view`**: Coach reads `/payrollRuns/2026-12` or another coach's `/payrollItems/2026-12_coachB` (`PERMISSION_DENIED`).
+118. **RBAC-11 Trainee Reading Another Trainee's Data**: Trainee A reads `/users/traineeB` or `/members/traineeB` (`PERMISSION_DENIED`).
+119. **RBAC-12 Forged Timestamp / Actor ID on Permission Update**: Updating `/users/staffB` or `/auditLogs/logNew` with backdated `updatedAt` or spoofed `actorUid` (`PERMISSION_DENIED`).

@@ -18,12 +18,14 @@ import {
   RotateCcw,
   Save,
   ShieldAlert,
+  ShieldCheck,
   Trophy,
   UserPlus,
   Users,
   Wrench,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { isSuperAdminUser } from '../config/permissions';
 import { updateSystemSettings } from '../services/authService';
 import {
   exportFullBackupExcel,
@@ -51,13 +53,17 @@ import {
   translateFirebaseAuthError,
 } from '../utils/validation';
 
+import type { Phase1Tab } from './RoleOverviewView';
+import { SuperAdminToolsPanel } from './SuperAdminToolsPanel';
+
 interface SettingsViewProps {
   adminProfile: UserAccount;
+  onNavigate?: (tab: Phase1Tab) => void;
 }
 
 type TemplateKey = 'expiring' | 'debt' | 'absent' | 'joinReply';
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile, onNavigate }) => {
   const { settings, refreshSettings } = useAuth();
   const resolved = useMemo(() => resolveSystemSettings(settings), [settings]);
 
@@ -83,6 +89,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
   const [crowdLowMaxPctRaw, setCrowdLowMaxPctRaw] = useState(String(resolved.crowdLowMaxPct));
   const [crowdMediumMaxPctRaw, setCrowdMediumMaxPctRaw] = useState(
     String(resolved.crowdMediumMaxPct)
+  );
+  const [checkInDiagnosticsEnabled, setCheckInDiagnosticsEnabled] = useState(
+    Boolean(resolved.checkInDiagnosticsEnabled)
   );
 
   // 3. Optional Soft Geofence
@@ -200,6 +209,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
     setGymCapacityRaw(String(r.gymCapacity));
     setCrowdLowMaxPctRaw(String(r.crowdLowMaxPct));
     setCrowdMediumMaxPctRaw(String(r.crowdMediumMaxPct));
+    setCheckInDiagnosticsEnabled(Boolean(r.checkInDiagnosticsEnabled));
     setGeofenceEnabled(r.geofenceEnabled);
     setGymLatitudeRaw(String(r.gymLatitude));
     setGymLongitudeRaw(String(r.gymLongitude));
@@ -556,6 +566,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
         joinFormEnabled,
         joinFormWelcomeText,
         joinFormRetentionDays: parsedRetentionDays,
+        checkInDiagnosticsEnabled,
       });
       await refreshSettings();
       setSaved(true);
@@ -924,6 +935,31 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
               </div>
             </div>
           </div>
+
+          {adminProfile.role === 'admin' && (
+            <div className="rounded-xl border border-amber-500/25 bg-black/60 p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-amber-300">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  <span>وضع تشخيص تسجيل الحضور الذاتي (للمدير فقط)</span>
+                </div>
+                <p className="text-[11px] leading-relaxed text-zinc-400">
+                  عند التفعيل، يسجّل التطبيق في وحدة تحكم المتصفح (Console) اسم كل خطوة أثناء تسجيل الحضور/الانصراف وموضع الفشل بدون حفظ أي رموز سرية أو بيانات حساسة.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCheckInDiagnosticsEnabled((prev) => !prev)}
+                className={`min-h-[42px] shrink-0 rounded-xl border px-4 text-xs font-extrabold transition cursor-pointer ${
+                  checkInDiagnosticsEnabled
+                    ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                    : 'border-zinc-800 bg-black text-zinc-400 hover:text-white'
+                }`}
+              >
+                {checkInDiagnosticsEnabled ? 'التشخيص مفعّل' : 'متوقف (تفعيل)'}
+              </button>
+            </div>
+          )}
         </section>
 
         {/* Section 3: Optional Soft Geofence */}
@@ -2049,6 +2085,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ adminProfile }) => {
             </div>
           )}
         </section>
+      )}
+
+      {/* 8. Super Admin dedicated panel */}
+      {isSuperAdminUser(adminProfile) && (
+        <SuperAdminToolsPanel currentUser={adminProfile} onNavigate={onNavigate} />
       )}
     </div>
   );

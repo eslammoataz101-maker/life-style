@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   increment,
   limit,
@@ -11,6 +12,8 @@ import {
   Timestamp,
   where,
   writeBatch,
+  type DocumentReference,
+  type DocumentSnapshot,
   type QueryConstraint,
 } from 'firebase/firestore';
 import {
@@ -83,7 +86,156 @@ import {
 export const QR_PAYLOAD_PREFIX = ATTENDANCE_CODE_LIMITS.codePrefix;
 export const PERSONAL_QR_PREFIX = ATTENDANCE_CODE_LIMITS.personalQrPrefix;
 
+export const KIOSK_CODE_EXPIRED_MESSAGE =
+  'الكود منتهي، امسح الكود الحالي من شاشة الاستقبال';
+
 const PERSONAL_QR_SALT = 'LSG_PERSONAL_QR_2026_V1';
+
+export type CheckInDiagnosticStatus = 'ok' | 'fail' | 'skip';
+
+function extractFirebaseErrorCode(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    return String((err as { code?: unknown }).code || '').toLowerCase();
+  }
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const lowered = msg.toLowerCase();
+  if (lowered.includes('permission-denied') || lowered.includes('insufficient permissions')) {
+    return 'permission-denied';
+  }
+  if (lowered.includes('unauthenticated')) return 'unauthenticated';
+  if (lowered.includes('unavailable') || lowered.includes('offline')) return 'unavailable';
+  if (lowered.includes('deadline-exceeded') || lowered.includes('timeout')) return 'deadline-exceeded';
+  if (lowered.includes('not-found')) return 'not-found';
+  if (lowered.includes('failed-precondition')) return 'failed-precondition';
+  return '';
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  return extractFirebaseErrorCode(err) === 'permission-denied';
+}
+
+function hasArabicText(text: string): boolean {
+  return /[\u0600-\u06FF]/.test(text);
+}
+
+/**
+ * Maps any Firestore/network/runtime error during self check-in/out into clear Arabic.
+ * Guarantees raw Firebase text (e.g. "Missing or insufficient permissions") is NEVER shown to users.
+ */
+export function mapSelfCheckInErrorToArabic(
+  err: unknown,
+  context: 'checkin' | 'checkout' | 'shift' = 'checkin'
+): string {
+  const code = extractFirebaseErrorCode(err);
+  if (code === 'permission-denied') {
+    if (context === 'checkout') {
+      return KIOSK_CODE_EXPIRED_MESSAGE;
+    }
+    return KIOSK_CODE_EXPIRED_MESSAGE;
+  }
+  if (code === 'unauthenticated') {
+    return 'انتهت جلسة تسجيل الدخول. يرجى تسجيل الدخول مرة أخرى ثم المحاولة.';
+  }
+  if (code === 'unavailable') {
+    return 'تعذر الاتصال بالخادم حالياً. تأكد من الإنترنت وحاول مرة أخرى.';
+  }
+  if (code === 'deadline-exceeded') {
+    return 'انتهى وقت الاتصال بالخادم. حاول مرة أخرى بعد لحظات.';
+  }
+  if (code === 'failed-precondition') {
+    return 'تعذر إتمام العملية بسبب تعارض في حالة البيانات. أعد تحديث الصفحة وحاول مرة أخرى.';
+  }
+
+  const rawMsg = err instanceof Error ? err.message.trim() : '';
+  if (
+    rawMsg &&
+    hasArabicText(rawMsg) &&
+    !/firebase|firestore|permission|insufficient|missing or/i.test(rawMsg)
+  ) {
+    return rawMsg;
+  }
+
+  return context === 'checkout'
+    ? 'تعذر تسجيل الانصراف حالياً. يرجى إعادة المسح من شاشة الاستقبال أو مراجعة الموظف.'
+    : 'تعذر تسجيل الحضور حالياً. يرجى إعادة المسح من شاشة الاستقبال أو مراجعة الموظف.';
+}
+
+/**
+ * Admin-controlled diagnostic step logger (enabled via SystemSettings.checkInDiagnosticsEnabled).
+ * Never logs secrets, QR codes, PINs, tokens, phones, or passwords.
+ */
+function logCheckInDiagnostic(
+  enabled: boolean,
+  step: string,
+  status: CheckInDiagnosticStatus,
+  detail?: Record<string, string | number | boolean | null | undefined>
+): void {
+  if (!enabled || typeof console === 'undefined') return;
+  const entry = {
+    ts: new Date().toISOString(),
+    step,
+    status,
+    ...(detail ?? {}),
+  };
+  if (status === 'fail') {
+    console.error('[LSG CheckIn Diagnostic]', entry);
+  } else if (status === 'skip') {
+    console.warn('[LSG CheckIn Diagnostic]', entry);
+  } else {
+    console.info('[LSG CheckIn Diagnostic]', entry);
+  }
+}
+
+async function getDocFresh(ref: DocumentReference): Promise<DocumentSnapshot> {
+  try {
+    return await getDocFromServer(ref);
+  } catch (err) {
+    const code = extractFirebaseErrorCode(err);
+    if (code === 'permission-denied' || code === 'unauthenticated') {
+      throw err;
+    }
+    return getDoc(ref);
+  }
+}
+
+async function checkKioskStatusPreflight(diagnosticsEnabled: boolean): Promise<'active' | 'missing' | 'unknown'> {
+  try {
+    const snap = await getDocFromServer(doc(db, 'summary', 'kioskStatus'));
+    if (!snap.exists()) {
+      logCheckInDiagnostic(diagnosticsEnabled, 'kiosk_status', 'skip', {
+        path: 'summary/kioskStatus',
+        reason: 'doc_missing_legacy',
+      });
+      return 'missing';
+    }
+    const data = snap.data() as { active?: unknown; expiresAt?: Timestamp | null };
+    const expiresMs =
+      data.expiresAt && typeof data.expiresAt.toMillis === 'function'
+        ? data.expiresAt.toMillis()
+        : 0;
+    if (data.active !== true || expiresMs <= Date.now()) {
+      logCheckInDiagnostic(diagnosticsEnabled, 'kiosk_status', 'fail', {
+        path: 'summary/kioskStatus',
+        active: Boolean(data.active),
+        expired: expiresMs <= Date.now(),
+      });
+      throw new Error(KIOSK_CODE_EXPIRED_MESSAGE);
+    }
+    logCheckInDiagnostic(diagnosticsEnabled, 'kiosk_status', 'ok', {
+      path: 'summary/kioskStatus',
+    });
+    return 'active';
+  } catch (err) {
+    if (err instanceof Error && err.message === KIOSK_CODE_EXPIRED_MESSAGE) {
+      throw err;
+    }
+    logCheckInDiagnostic(diagnosticsEnabled, 'kiosk_status', 'skip', {
+      path: 'summary/kioskStatus',
+      errorCode: extractFirebaseErrorCode(err) || 'read_skipped',
+    });
+    return 'unknown';
+  }
+}
 
 export function getCairoCurrentHour(date: Date = new Date()): number {
   const hourStr = new Intl.DateTimeFormat('en-GB', {
@@ -460,6 +612,13 @@ export async function rotateAttendanceCode(
     expiresAt: expiresAtTs,
     rotatedBy: actor.uid,
     rotatedByName,
+  });
+
+  // Zero-secret public status doc (NO code/pinCode) for friendly expired-code pre-flight check
+  batch.set(doc(db, 'summary', 'kioskStatus'), {
+    active: true,
+    expiresAt: expiresAtTs,
+    updatedAt: serverTimestamp(),
   });
 
   if (options.logAudit) {
@@ -1007,60 +1166,310 @@ export async function recordTraineeQrCheckIn(
   eligibility: CheckInEligibility;
   autoAttendedClassTitles: string[];
 }> {
+  const resolvedSettings = resolveSystemSettings(settingsInput);
+  const diag = Boolean(resolvedSettings.checkInDiagnosticsEnabled);
+
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    logCheckInDiagnostic(diag, 'online_check', 'fail', { reason: 'offline' });
     throw new Error(
       'تسجيل الحضور الذاتي عبر QR يتطلب اتصالاً بالإنترنت للتحقق من الرمز الدوّار. إذا كان الإنترنت منقطعاً، يرجى التوجه لموظف الاستقبال لتسجيل دخولك.'
     );
   }
+  logCheckInDiagnostic(diag, 'online_check', 'ok');
 
   const code = extractQrCodeValue(rawQrOrPin);
   if (code.length < 6 || code.length > 64) {
+    logCheckInDiagnostic(diag, 'code_format', 'fail', { codeLength: code.length });
     throw new Error(
       'الرمز غير صالح. امسح كود QR الظاهر على شاشة الاستقبال أو أدخل الرمز المكوّن من 6 أرقام.'
     );
   }
+  logCheckInDiagnostic(diag, 'code_format', 'ok', { codeLength: code.length });
 
-  const geofence = await verifySoftGeofence(settingsInput);
+  // Zero-secret pre-flight kiosk status check BEFORE any write batch
+  await checkKioskStatusPreflight(diag);
+
+  let geofence: GeofenceCheckResult;
+  try {
+    geofence = await verifySoftGeofence(settingsInput);
+  } catch (err) {
+    logCheckInDiagnostic(diag, 'geofence', 'fail', {
+      errorCode: extractFirebaseErrorCode(err) || 'geo_error',
+    });
+    throw new Error(mapSelfCheckInErrorToArabic(err, 'checkin'));
+  }
   if (!geofence.withinRange) {
+    logCheckInDiagnostic(diag, 'geofence', 'fail', {
+      distanceMeters: geofence.distanceMeters,
+    });
     throw new Error(
       geofence.errorMessage || 'تعذر تأكيد تواجدك داخل النطاق الجغرافي للنادي.'
     );
   }
+  logCheckInDiagnostic(diag, 'geofence', 'ok', {
+    checked: geofence.checked,
+    distanceMeters: geofence.distanceMeters,
+  });
 
   const memberId = getMemberIdForUser(trainee);
-  const memberSnap = await getDoc(doc(db, 'members', memberId));
+  if (!memberId) {
+    logCheckInDiagnostic(diag, 'member_lookup', 'fail', { reason: 'empty_member_id' });
+    throw new Error('حسابك غير مرتبط بملف عضو حالياً. يرجى مراجعة الاستقبال لربط حسابك.');
+  }
+
+  let memberSnap: DocumentSnapshot;
+  try {
+    memberSnap = await getDocFresh(doc(db, 'members', memberId));
+  } catch (err) {
+    logCheckInDiagnostic(diag, 'member_lookup', 'fail', {
+      path: `members/${memberId}`,
+      errorCode: extractFirebaseErrorCode(err) || 'read_error',
+    });
+    if (isPermissionDeniedError(err)) {
+      throw new Error('حسابك غير مرتبط بملف عضو نشط حالياً. يرجى مراجعة الاستقبال.');
+    }
+    throw new Error(mapSelfCheckInErrorToArabic(err, 'checkin'));
+  }
+
   if (!memberSnap.exists()) {
-    throw new Error('لم يتم العثور على ملف عضويتك بعد. يرجى مراجعة الاستقبال.');
+    logCheckInDiagnostic(diag, 'member_lookup', 'fail', {
+      path: `members/${memberId}`,
+      reason: 'member_doc_missing',
+    });
+    throw new Error('حسابك غير مرتبط بملف عضو حالياً. يرجى مراجعة الاستقبال لربط حسابك.');
   }
   const member: MemberProfile = {
     ...(memberSnap.data() as MemberProfile),
     id: memberSnap.id,
   };
-
-  const eligibility = await inspectMemberCheckInEligibility(member, settingsInput);
-  if (eligibility.hasOpenVisit) {
-    throw new Error(
-      'لديك زيارة مفتوحة داخل الصالة حالياً بالفعل! إذا أنهيت تمرينك، يمكنك تسجيل الانصراف عبر QR الكيوسك.'
-    );
+  if (member.archived) {
+    logCheckInDiagnostic(diag, 'member_lookup', 'fail', {
+      path: `members/${memberId}`,
+      reason: 'member_archived',
+    });
+    throw new Error('ملف عضويتك مؤرشف حالياً. يرجى مراجعة الاستقبال لتفعيله.');
   }
-
-  if (!eligibility.canEnterNormally) {
-    throw new Error(
-      eligibility.blockReason || 'اشتراكك غير ساري حالياً. يرجى مراجعة الاستقبال للتجديد.'
-    );
+  if (!member.active) {
+    logCheckInDiagnostic(diag, 'member_lookup', 'fail', {
+      path: `members/${memberId}`,
+      reason: 'member_inactive',
+    });
+    throw new Error('ملف عضويتك معطّل حالياً. يرجى مراجعة الاستقبال.');
   }
+  logCheckInDiagnostic(diag, 'member_lookup', 'ok', {
+    path: `members/${memberId}`,
+    memberStatus: member.subscriptionStatus,
+  });
 
+  // Read openVisit and active subscription FRESH from server so stale cache never causes wrong visitSeq/counts
   const todayKey = getCairoTodayKey();
   const monthKey = todayKey.slice(0, 7);
   const checkInHour = getCairoCurrentHour();
   const nowMinutes = getCairoCurrentMinutes();
-  const [existingCrowd, autoBooked] = await Promise.all([
-    getGymCrowdSummary().catch(() => null),
+
+  let openVisit: OpenVisitRecord | null = null;
+  try {
+    const openSnap = await getDocFresh(doc(db, 'openVisits', member.id));
+    if (openSnap.exists()) {
+      openVisit = openSnap.data() as OpenVisitRecord;
+    }
+  } catch (err) {
+    logCheckInDiagnostic(diag, 'open_visit_check', 'fail', {
+      path: `openVisits/${member.id}`,
+      errorCode: extractFirebaseErrorCode(err) || 'read_error',
+    });
+    throw new Error(mapSelfCheckInErrorToArabic(err, 'checkin'));
+  }
+
+  if (openVisit && openVisit.status === 'open') {
+    logCheckInDiagnostic(diag, 'open_visit_check', 'fail', {
+      path: `openVisits/${member.id}`,
+      reason: 'already_open',
+      visitSeq: openVisit.visitSeq,
+    });
+    throw new Error(
+      'لديك زيارة مفتوحة داخل الصالة حالياً بالفعل! إذا أنهيت تمرينك، يمكنك تسجيل الانصراف عبر QR الكيوسك.'
+    );
+  }
+  logCheckInDiagnostic(diag, 'open_visit_check', 'ok', {
+    path: `openVisits/${member.id}`,
+    previousSeq: openVisit?.visitSeq ?? 0,
+  });
+
+  let subscription: MemberSubscriptionRecord | null = null;
+  if (member.activeSubscriptionId) {
+    try {
+      const subSnap = await getDocFresh(doc(db, 'subscriptions', member.activeSubscriptionId));
+      if (subSnap.exists()) {
+        subscription = {
+          ...(subSnap.data() as MemberSubscriptionRecord),
+          id: subSnap.id,
+        };
+      }
+    } catch (err) {
+      logCheckInDiagnostic(diag, 'subscription_read', 'fail', {
+        path: `subscriptions/${member.activeSubscriptionId}`,
+        errorCode: extractFirebaseErrorCode(err) || 'read_error',
+      });
+      throw new Error(mapSelfCheckInErrorToArabic(err, 'checkin'));
+    }
+  }
+
+  const liveStatus: MemberSubscriptionStatus = subscription
+    ? computeSubscriptionStatus(subscription, todayKey)
+    : member.subscriptionStatus;
+
+  const remainingSessionsBefore = subscription
+    ? subscription.type === 'sessions'
+      ? Math.max(0, subscription.totalSessions - subscription.usedSessions)
+      : 0
+    : Math.max(0, member.remainingSessions || 0);
+
+  const willDeductSession = Boolean(
+    subscription && subscription.type === 'sessions' && remainingSessionsBefore > 0
+  );
+
+  const nextVisitSeq = (openVisit?.visitSeq ?? 0) + 1;
+  const alreadyCheckedInToday = member.lastAttendanceAt === todayKey;
+
+  let primarySportId = subscription?.sportIds?.[0] ?? member.sportIds?.[0] ?? '';
+  if (primarySportId && !/^[a-zA-Z0-9_-]+$/.test(primarySportId)) {
+    primarySportId = '';
+  }
+  const primarySportName = subscription?.sportNames?.[0] ?? '';
+
+  let canEnterNormally = true;
+  let isWarning = false;
+  let warningMessage = '';
+  let blockReason = '';
+  let alertTier: CheckInAlertTier = 'green';
+
+  if (liveStatus === 'none') {
+    canEnterNormally = false;
+    alertTier = 'red';
+    blockReason = 'لا يوجد اشتراك فعّال على حسابك حالياً. يرجى مراجعة الاستقبال للتفعيل.';
+  } else if (liveStatus === 'expired') {
+    canEnterNormally = false;
+    alertTier = 'red';
+    blockReason =
+      subscription?.type === 'sessions' && remainingSessionsBefore <= 0
+        ? 'انتهى رصيد حصص اشتراكك بالكامل (0 حصة متبقية). يرجى مراجعة الاستقبال للتجديد.'
+        : `انتهت صلاحية اشتراكك${subscription?.endDate || member.subscriptionEndDate ? ` بتاريخ ${subscription?.endDate || member.subscriptionEndDate}` : ''}. يرجى مراجعة الاستقبال للتجديد.`;
+  } else if (liveStatus === 'frozen') {
+    canEnterNormally = false;
+    alertTier = 'red';
+    blockReason = 'اشتراكك مجمّد حالياً. يرجى مراجعة الاستقبال لفك التجميد قبل تسجيل الحضور.';
+  } else if (liveStatus === 'cancelled') {
+    canEnterNormally = false;
+    alertTier = 'red';
+    blockReason = 'اشتراكك ملغي حالياً ولا يسمح بالدخول. يرجى مراجعة الاستقبال.';
+  } else if (liveStatus === 'expiring') {
+    isWarning = true;
+    alertTier = 'yellow';
+    warningMessage =
+      subscription?.type === 'sessions'
+        ? `تنبيه: اشتراكك قارب على الانتهاء (${remainingSessionsBefore} حصة متبقية).`
+        : `تنبيه: اشتراكك قارب على الانتهاء بتاريخ ${subscription?.endDate || member.subscriptionEndDate}.`;
+  }
+
+  if (!canEnterNormally) {
+    logCheckInDiagnostic(diag, 'eligibility', 'fail', {
+      liveStatus,
+      memberStatus: member.subscriptionStatus,
+      hasSub: Boolean(subscription),
+    });
+    throw new Error(blockReason);
+  }
+
+  // Guard against stale denormalized member.subscriptionStatus / sub.status that Firestore rules enforce
+  if (member.subscriptionStatus !== 'active' && member.subscriptionStatus !== 'expiring') {
+    logCheckInDiagnostic(diag, 'eligibility', 'fail', {
+      reason: 'member_status_stale',
+      liveStatus,
+      memberStatus: member.subscriptionStatus,
+    });
+    throw new Error(
+      'حالة اشتراكك على ملف العضوية غير محدّثة. يرجى مراجعة الاستقبال لمزامنة الاشتراك ثم المحاولة.'
+    );
+  }
+
+  if (
+    subscription &&
+    subscription.type === 'sessions' &&
+    subscription.status !== 'active' &&
+    subscription.status !== 'expiring'
+  ) {
+    logCheckInDiagnostic(diag, 'eligibility', 'fail', {
+      reason: 'subscription_status_not_active',
+      subStatus: subscription.status,
+    });
+    throw new Error('حالة باقة الحصص غير نشطة حالياً. يرجى مراجعة الاستقبال.');
+  }
+
+  if (canEnterNormally && member.totalDebtEgp > 0) {
+    isWarning = true;
+    alertTier = 'yellow';
+    warningMessage = warningMessage
+      ? `${warningMessage} • عليه مديونية متبقية ${member.totalDebtEgp} ج.م.`
+      : `تنبيه: عليك مديونية متبقية بقيمة ${member.totalDebtEgp} ج.م.`;
+  }
+
+  const eligibility: CheckInEligibility = {
+    member,
+    subscription,
+    openVisit,
+    hasOpenVisit: false,
+    nextVisitSeq,
+    liveStatus,
+    alertTier,
+    expiredCheckInMode: resolvedSettings.expiredCheckInMode,
+    canEnterNormally,
+    isWarning,
+    warningMessage,
+    blockReason,
+    willDeductSession,
+    remainingSessionsBefore,
+    alreadyCheckedInToday,
+    primarySportId,
+    primarySportName,
+  };
+  logCheckInDiagnostic(diag, 'eligibility', 'ok', {
+    liveStatus,
+    subType: subscription?.type ?? 'none',
+    willDeductSession,
+  });
+
+  // Read summary/gymCrowd fresh from server — if transient read fails, skip updating gymCrowd
+  // instead of sending stale defaults (capacity: 60 / manualOverrideCount: -1) that cause PERMISSION_DENIED.
+  let shouldWriteCrowd = false;
+  let existingCrowd: Awaited<ReturnType<typeof getGymCrowdSummary>> = null;
+  const [crowdResult, autoBooked] = await Promise.all([
+    getDocFromServer(doc(db, 'summary', 'gymCrowd'))
+      .then((snap) => ({ ok: true as const, exists: snap.exists(), data: snap.exists() ? (snap.data() as Awaited<ReturnType<typeof getGymCrowdSummary>>) : null }))
+      .catch((err) => ({ ok: false as const, errorCode: extractFirebaseErrorCode(err) })),
     findEligibleTodayBookedClasses(member.id, todayKey, nowMinutes),
   ]);
-  const nextCrowd = prepareGymCrowdNextDoc(existingCrowd, checkInHour, todayKey, {
-    preserveOverrideOnRollover: true,
-  });
+
+  if (crowdResult.ok) {
+    shouldWriteCrowd = true;
+    existingCrowd = crowdResult.data;
+    logCheckInDiagnostic(diag, 'crowd_read', 'ok', {
+      path: 'summary/gymCrowd',
+      exists: crowdResult.exists,
+    });
+  } else {
+    shouldWriteCrowd = false;
+    logCheckInDiagnostic(diag, 'crowd_read', 'skip', {
+      path: 'summary/gymCrowd',
+      errorCode: crowdResult.errorCode || 'read_failed',
+    });
+  }
+
+  const nextCrowd = shouldWriteCrowd
+    ? prepareGymCrowdNextDoc(existingCrowd, checkInHour, todayKey, {
+        preserveOverrideOnRollover: true,
+      })
+    : null;
 
   const visitSeq = eligibility.nextVisitSeq;
   const deterministicId = `${member.id}_${todayKey}_v${visitSeq}`;
@@ -1072,6 +1481,7 @@ export async function recordTraineeQrCheckIn(
   let nextSubStatus: MemberSubscriptionStatus = eligibility.liveStatus;
 
   const batch = writeBatch(db);
+  const batchPaths: string[] = [];
 
   if (
     eligibility.subscription &&
@@ -1079,6 +1489,10 @@ export async function recordTraineeQrCheckIn(
     eligibility.remainingSessionsBefore > 0
   ) {
     if ((member.remainingSessions || 0) < 1) {
+      logCheckInDiagnostic(diag, 'session_sync_check', 'fail', {
+        memberRemaining: member.remainingSessions || 0,
+        subRemaining: eligibility.remainingSessionsBefore,
+      });
       throw new Error(
         'رصيد حصص ملفك بحاجة لمزامنة مع اشتراكك. يرجى مراجعة الاستقبال لتسجيل الدخول.'
       );
@@ -1099,6 +1513,7 @@ export async function recordTraineeQrCheckIn(
       status: nextSubStatus,
       updatedAt: serverTimestamp(),
     });
+    batchPaths.push(`subscriptions/${eligibility.subscription.id}`);
   }
 
   batch.update(doc(db, 'members', member.id), {
@@ -1108,6 +1523,7 @@ export async function recordTraineeQrCheckIn(
     subscriptionStatus: nextSubStatus,
     updatedAt: serverTimestamp(),
   });
+  batchPaths.push(`members/${member.id}`);
 
   batch.set(openVisitRef, {
     memberId: member.id,
@@ -1125,6 +1541,7 @@ export async function recordTraineeQrCheckIn(
     lastQrCode: code,
     updatedAt: serverTimestamp(),
   });
+  batchPaths.push(`openVisits/${member.id}`);
 
   const traineeName = trainee.fullName || trainee.username;
   const payload = {
@@ -1169,30 +1586,37 @@ export async function recordTraineeQrCheckIn(
   };
 
   batch.set(attendanceRef, payload);
+  batchPaths.push(`attendance/${deterministicId}`);
 
   batch.set(
     doc(db, 'attendanceDaily', todayKey),
     buildAttendanceSummaryPatch(todayKey, 'qr', checkInHour, eligibility.primarySportId),
     { merge: true }
   );
+  batchPaths.push(`attendanceDaily/${todayKey}`);
 
   batch.set(
     doc(db, 'attendanceMonthly', monthKey),
     buildAttendanceSummaryPatch(monthKey, 'qr', checkInHour, eligibility.primarySportId),
     { merge: true }
   );
+  batchPaths.push(`attendanceMonthly/${monthKey}`);
 
   for (const bookingId of autoBooked.bookingIds) {
     batch.update(doc(db, 'bookings', bookingId), {
       status: 'attended',
       updatedAt: serverTimestamp(),
     });
+    batchPaths.push(`bookings/${bookingId}`);
   }
 
-  batch.set(doc(db, 'summary', 'gymCrowd'), {
-    ...nextCrowd,
-    updatedAt: serverTimestamp(),
-  });
+  if (nextCrowd) {
+    batch.set(doc(db, 'summary', 'gymCrowd'), {
+      ...nextCrowd,
+      updatedAt: serverTimestamp(),
+    });
+    batchPaths.push('summary/gymCrowd');
+  }
 
   const bookedNote =
     autoBooked.classTitles.length > 0
@@ -1209,17 +1633,22 @@ export async function recordTraineeQrCheckIn(
     details: `تسجيل حضور ذاتي عبر QR الاستقبال${sessionDeducted ? ` (خصم حصة — المتبقي ${remainingSessionsAfter})` : ''}${bookedNote}`,
     createdAt: serverTimestamp(),
   });
+  batchPaths.push('auditLogs/(new)');
 
   try {
     await batch.commit();
+    logCheckInDiagnostic(diag, 'batch_commit', 'ok', {
+      writes: batchPaths.length,
+      attendanceId: deterministicId,
+    });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('permission-denied') || msg.includes('PERMISSION_DENIED')) {
-      throw new Error(
-        'انتهت صلاحية رمز QR أو الرمز غير مطابق لشاشة الاستقبال الحالية أو لديك زيارة مفتوحة بالفعل. يرجى إعادة المحاولة.'
-      );
-    }
-    throw err;
+    logCheckInDiagnostic(diag, 'batch_commit', 'fail', {
+      errorCode: extractFirebaseErrorCode(err) || 'commit_failed',
+      paths: batchPaths.join(', '),
+      sessionDeducted,
+      hasCrowdWrite: Boolean(nextCrowd),
+    });
+    throw new Error(mapSelfCheckInErrorToArabic(err, 'checkin'));
   }
 
   return {
@@ -1377,13 +1806,7 @@ export async function recordEmployeeShiftQrCheckIn(
   try {
     await batch.commit();
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('permission-denied') || msg.includes('PERMISSION_DENIED')) {
-      throw new Error(
-        'انتهت صلاحية رمز QR أو الرمز غير مطابق لشاشة الاستقبال الحالية أو لديك وردية مفتوحة بالفعل. يرجى إعادة المحاولة.'
-      );
-    }
-    throw err;
+    throw new Error(mapSelfCheckInErrorToArabic(err, 'shift'));
   }
 
   return {
@@ -1490,13 +1913,7 @@ export async function recordSelfQrCheckOut(
   try {
     await batch.commit();
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('permission-denied') || msg.includes('PERMISSION_DENIED')) {
-      throw new Error(
-        'انتهت صلاحية رمز QR أو الرمز غير مطابق لشاشة الاستقبال الحالية. يرجى إعادة المسح من الكيوسك.'
-      );
-    }
-    throw err;
+    throw new Error(mapSelfCheckInErrorToArabic(err, 'checkout'));
   }
 
   let pointsAwarded: AwardAttendancePointsResult | null = null;

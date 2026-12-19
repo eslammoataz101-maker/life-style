@@ -9,46 +9,58 @@ import {
   getMoreMenuRouteIds,
   getRouteShortLabel,
 } from '../config/navigation';
-import type { UserRole } from '../types/auth';
+import type { UserAccount, UserRole } from '../types/auth';
 
 interface BottomNavProps {
   role: UserRole;
+  userProfile?: UserAccount | null;
   activeTab: AppRouteId;
   badges: NavBadges;
   featureFlags?: NavFeatureFlags;
   onNavigate: (tab: AppRouteId) => void;
 }
 
+const GRID_COLS_BY_COUNT: Record<number, string> = {
+  1: 'grid-cols-1',
+  2: 'grid-cols-2',
+  3: 'grid-cols-3',
+  4: 'grid-cols-4',
+  5: 'grid-cols-5',
+};
+
 export const BottomNav: React.FC<BottomNavProps> = ({
   role,
+  userProfile,
   activeTab,
   badges,
   featureFlags,
   onNavigate,
 }) => {
   const items = useMemo(
-    () => getMobileBottomBarItems(role, featureFlags),
-    [role, featureFlags]
+    () => getMobileBottomBarItems(role, featureFlags, userProfile),
+    [role, featureFlags, userProfile]
   );
 
   const moreRouteIds = useMemo(
-    () => new Set(getMoreMenuRouteIds(role, featureFlags)),
-    [role, featureFlags]
+    () => new Set(getMoreMenuRouteIds(role, featureFlags, userProfile)),
+    [role, featureFlags, userProfile]
   );
 
   const moreBadgeCount = useMemo(
-    () => getMoreBadgeCount(role, badges, featureFlags),
-    [role, badges, featureFlags]
+    () => getMoreBadgeCount(role, badges, featureFlags, userProfile),
+    [role, badges, featureFlags, userProfile]
   );
 
   if (items.length === 0) return null;
+
+  const gridColsClass = GRID_COLS_BY_COUNT[items.length] ?? 'grid-cols-5';
 
   return (
     <nav
       aria-label="التنقل السريع"
       className="md:hidden fixed bottom-0 inset-x-0 z-40 pb-safe px-safe border-t border-zinc-800/80 bg-[#070709]/95 backdrop-blur-md"
     >
-      <div className="grid grid-cols-5 min-h-[58px] max-w-2xl mx-auto">
+      <div className={`grid ${gridColsClass} min-h-[58px] max-w-2xl mx-auto`}>
         {items.map((item) => {
           const Icon = item.icon;
           const isMore = item.id === 'more';

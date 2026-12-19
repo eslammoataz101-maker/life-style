@@ -53,6 +53,7 @@ import { CoachTemplatesTab } from './CoachTemplatesTab';
 import { GymCrowdCard } from './GymCrowdCard';
 import { getSubscriptionStatusColor, MemberProfileView } from './MemberProfileView';
 import type { Phase1Tab } from './RoleOverviewView';
+import { ScrollableTabStrip } from './ScrollableTabStrip';
 import { WorkoutPlanModal } from './WorkoutPlanModal';
 
 export type CoachPortalTab =
@@ -374,33 +375,13 @@ export const CoachPortalView: React.FC<CoachPortalViewProps> = ({
         </div>
       </header>
 
-      {/* Clean Underline Sub-navigation Tabs */}
-      <div className="flex items-center gap-1 overflow-x-auto border-b border-zinc-800/80">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              aria-current={active ? 'page' : undefined}
-              className={`relative min-h-[44px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                active ? 'text-[#C9A84C]' : 'text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span>{tab.label}</span>
-              {active && (
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-0 inset-x-1 h-[2px] rounded-t-full bg-[#C9A84C]"
-                />
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {/* Clean Scrollable RTL Underline Sub-navigation Tabs */}
+      <ScrollableTabStrip
+        ariaLabel="أقسام بوابة المدرب"
+        items={tabs}
+        activeId={activeTab}
+        onChange={setActiveTab}
+      />
 
       {error && (
         <div

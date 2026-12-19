@@ -7,10 +7,11 @@ import {
   getGroupedNavSections,
   getRouteLabel,
 } from '../config/navigation';
-import type { UserRole } from '../types/auth';
+import type { UserAccount, UserRole } from '../types/auth';
 
 interface MoreViewProps {
   role: UserRole;
+  userProfile?: UserAccount | null;
   /** The last visited content route so only the current page card gets highlighted. */
   currentContentTab: AppRouteId;
   badges: NavBadges;
@@ -20,14 +21,15 @@ interface MoreViewProps {
 
 export const MoreView: React.FC<MoreViewProps> = ({
   role,
+  userProfile,
   currentContentTab,
   badges,
   featureFlags,
   onNavigate,
 }) => {
   const sections = useMemo(
-    () => getGroupedNavSections(role, featureFlags, { forMorePage: true }),
-    [role, featureFlags]
+    () => getGroupedNavSections(role, featureFlags, { forMorePage: true }, userProfile),
+    [role, featureFlags, userProfile]
   );
 
   return (

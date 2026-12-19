@@ -25,6 +25,7 @@ import {
   getMemberIdForUser,
   type UserAccount,
 } from '../types/auth';
+import { hasPermission } from '../config/permissions';
 import {
   PAYMENT_METHOD_LABELS_AR,
   SUBSCRIPTION_VALIDATION_LIMITS,
@@ -1756,8 +1757,8 @@ export async function voidPayment(
   payment: PaymentRecord,
   rawReason: string
 ): Promise<{ reversalReceiptNumber: string; queuedOffline: boolean }> {
-  if (actor.role !== 'admin') {
-    throw new Error('إبطال أو عكس المدفوعات متاح لمدير النظام فقط.');
+  if (!hasPermission(actor, 'payments.void')) {
+    throw new Error('لا تملك صلاحية إبطال أو عكس المدفوعات.');
   }
   if (payment.kind === 'reversal' || payment.amountEgp < 0) {
     throw new Error('لا يمكن عكس قيد عكسي مرة أخرى.');

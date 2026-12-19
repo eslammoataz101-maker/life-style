@@ -16,6 +16,7 @@ import { listAttendanceRecords } from '../services/attendanceService';
 import { listDebtsOverview, listOtherIncomePaginated } from '../services/financeService';
 import { listMembersPaginated } from '../services/membersService';
 import { listRewardRedemptions } from '../services/rewardsService';
+import { hasPermission } from '../config/permissions';
 import { getOperationsSummary } from '../services/sportsService';
 import { listPaymentsPaginated, listSubscriptionsPaginated } from '../services/subscriptionsService';
 import type { UserAccount } from '../types/auth';
@@ -42,6 +43,7 @@ export type Phase1Tab =
   | 'notifications'
   | 'users'
   | 'audit'
+  | 'recycleBin'
   | 'settings'
   | 'profile';
 
@@ -95,6 +97,24 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
 }) => {
   const isAdmin = userProfile.role === 'admin';
   const isAdminOrStaff = userProfile.role === 'admin' || userProfile.role === 'staff';
+  const canAttendance =
+    hasPermission(userProfile, 'attendance.kiosk') ||
+    hasPermission(userProfile, 'attendance.manual') ||
+    hasPermission(userProfile, 'attendance.corrections');
+  const canMembers = hasPermission(userProfile, 'members.view');
+  const canCreateMember = hasPermission(userProfile, 'members.create');
+  const canSubscriptions =
+    hasPermission(userProfile, 'subscriptions.view') ||
+    hasPermission(userProfile, 'subscriptions.create') ||
+    hasPermission(userProfile, 'subscriptions.renew');
+  const canRenewSub =
+    hasPermission(userProfile, 'subscriptions.renew') ||
+    hasPermission(userProfile, 'subscriptions.create');
+  const canCollectPayment = hasPermission(userProfile, 'payments.record');
+  const canViewFinanceIncome = isAdmin || hasPermission(userProfile, 'reports.financial');
+  const canViewPayments = hasPermission(userProfile, 'payments.view') || canCollectPayment;
+  const canApproveRewards = hasPermission(userProfile, 'rewards.approve');
+  const canJoinRequests = hasPermission(userProfile, 'joinRequests.manage');
   const todayKey = getCairoTodayKey();
 
   const [stats, setStats] = useState<DashboardStats>({
@@ -123,31 +143,41 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
         todayPaymentsRes,
         otherIncomeRes,
       ] = await Promise.all([
-        listAttendanceRecords(userProfile, {
-          dateKey: todayKey,
-          subjectRole: 'trainee',
-          statusFilter: 'valid',
-          maxItems: 200,
-        }).catch(() => ({ items: [], fromCache: false })),
+        canAttendance
+          ? listAttendanceRecords(userProfile, {
+              dateKey: todayKey,
+              subjectRole: 'trainee',
+              statusFilter: 'valid',
+              maxItems: 200,
+            }).catch(() => ({ items: [], fromCache: false }))
+          : Promise.resolve({ items: [], fromCache: false }),
         getOperationsSummary().catch(() => null),
-        listSubscriptionsPaginated(userProfile, {
-          statusFilter: 'expiring',
-          pageSize: 20,
-        }).catch(() => ({ items: [], lastDoc: null, hasMore: false, fromCache: false, hasPendingWrites: false })),
-        listDebtsOverview(userProfile).catch(() => ({
-          items: [],
-          totalDebtEgp: 0,
-          fromCache: false,
-        })),
-        listMembersPaginated(userProfile, {
-          statusFilter: 'expired',
-          pageSize: 5,
-        }).catch(() => ({ items: [], lastDoc: null, hasMore: false, fromCache: false, hasPendingWrites: false })),
-        listRewardRedemptions(userProfile, {
-          status: 'pending',
-          maxItems: 5,
-        }).catch(() => []),
-        isAdmin
+        canSubscriptions
+          ? listSubscriptionsPaginated(userProfile, {
+              statusFilter: 'expiring',
+              pageSize: 20,
+            }).catch(() => ({ items: [], lastDoc: null, hasMore: false, fromCache: false, hasPendingWrites: false }))
+          : Promise.resolve({ items: [], lastDoc: null, hasMore: false, fromCache: false, hasPendingWrites: false }),
+        canViewPayments
+          ? listDebtsOverview(userProfile).catch(() => ({
+              items: [],
+              totalDebtEgp: 0,
+              fromCache: false,
+            }))
+          : Promise.resolve({ items: [], totalDebtEgp: 0, fromCache: false }),
+        canMembers
+          ? listMembersPaginated(userProfile, {
+              statusFilter: 'expired',
+              pageSize: 5,
+            }).catch(() => ({ items: [], lastDoc: null, hasMore: false, fromCache: false, hasPendingWrites: false }))
+          : Promise.resolve({ items: [], lastDoc: null, hasMore: false, fromCache: false, hasPendingWrites: false }),
+        canApproveRewards
+          ? listRewardRedemptions(userProfile, {
+              status: 'pending',
+              maxItems: 5,
+            }).catch(() => [])
+          : Promise.resolve([]),
+        canViewFinanceIncome
           ? listPaymentsPaginated(userProfile, {
               dateFrom: todayKey,
               dateTo: todayKey,
@@ -155,7 +185,7 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
               pageSize: 100,
             }).catch(() => ({ items: [], lastDoc: null, hasMore: false, fromCache: false, hasPendingWrites: false }))
           : Promise.resolve(null),
-        isAdmin
+        canViewFinanceIncome
           ? listOtherIncomePaginated(userProfile, {
               status: 'completed',
               pageSize: 50,
@@ -221,7 +251,17 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, isAdminOrStaff, todayKey, userProfile]);
+  }, [
+    canApproveRewards,
+    canAttendance,
+    canMembers,
+    canSubscriptions,
+    canViewFinanceIncome,
+    canViewPayments,
+    isAdminOrStaff,
+    todayKey,
+    userProfile,
+  ]);
 
   useEffect(() => {
     void loadDashboard();
@@ -230,7 +270,7 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
   // Combine server-side attention items with live new join requests count
   const allAttentionItems = useMemo<AttentionItem[]>(() => {
     const items: AttentionItem[] = [];
-    if (newJoinRequestsCount > 0) {
+    if (canJoinRequests && newJoinRequestsCount > 0) {
       items.push({
         id: 'join-requests-live',
         title: `${newJoinRequestsCount} طلب انضمام جديد`,
@@ -241,7 +281,7 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
       });
     }
     return [...items, ...stats.attentionItems];
-  }, [newJoinRequestsCount, stats.attentionItems]);
+  }, [canJoinRequests, newJoinRequestsCount, stats.attentionItems]);
 
   const visibleAttentionItems = showAllAttention
     ? allAttentionItems
@@ -255,17 +295,19 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
       icon: React.ComponentType<{ className?: string }>;
       targetTab: Phase1Tab;
       danger?: boolean;
-    }> = [
-      {
+    }> = [];
+
+    if (canAttendance) {
+      cards.push({
         id: 'attendance',
         label: 'حضور اليوم',
         value: String(stats.todayAttendance),
         icon: QrCode,
         targetTab: 'attendance',
-      },
-    ];
+      });
+    }
 
-    if (isAdmin) {
+    if (canViewFinanceIncome) {
       cards.push({
         id: 'income',
         label: 'دخل اليوم',
@@ -275,27 +317,39 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
       });
     }
 
-    cards.push(
-      {
+    if (canSubscriptions) {
+      cards.push({
         id: 'expiring',
         label: 'ينتهي هذا الأسبوع',
         value: String(stats.expiringSoonCount),
         icon: CalendarClock,
         targetTab: 'subscriptions',
         danger: stats.expiringSoonCount > 0,
-      },
-      {
+      });
+    }
+
+    if (canJoinRequests) {
+      cards.push({
         id: 'leads',
         label: 'طلبات انضمام جديدة',
         value: String(newJoinRequestsCount),
         icon: UserPlus,
         targetTab: 'joinRequests',
         danger: newJoinRequestsCount > 0,
-      }
-    );
+      });
+    }
 
     return cards;
-  }, [isAdmin, newJoinRequestsCount, stats.expiringSoonCount, stats.todayAttendance, stats.todayIncomeEgp]);
+  }, [
+    canAttendance,
+    canJoinRequests,
+    canSubscriptions,
+    canViewFinanceIncome,
+    newJoinRequestsCount,
+    stats.expiringSoonCount,
+    stats.todayAttendance,
+    stats.todayIncomeEgp,
+  ]);
 
   return (
     <div className="space-y-6">
@@ -319,53 +373,71 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
         </button>
       </header>
 
-      {/* 4 Large Quick Action Buttons (1 primary gold button on screen) */}
-      <section aria-label="إجراءات سريعة" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <button
-          type="button"
-          onClick={() => onNavigate('attendance')}
-          className="min-h-[60px] px-3 sm:px-4 rounded-xl bg-[#C9A84C] text-black hover:bg-[#d8ba63] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-bold cursor-pointer"
+      {/* Quick Action Buttons (hidden automatically if user lacks permission) */}
+      {(canAttendance || canCreateMember || canCollectPayment || canRenewSub) && (
+        <section
+          aria-label="إجراءات سريعة"
+          className="grid grid-cols-2 lg:grid-cols-4 gap-3"
         >
-          <QrCode className="w-5 h-5 shrink-0" />
-          <span className="leading-tight">تسجيل حضور</span>
-        </button>
+          {canAttendance && (
+            <button
+              type="button"
+              onClick={() => onNavigate('attendance')}
+              className="min-h-[60px] px-3 sm:px-4 rounded-xl bg-[#C9A84C] text-black hover:bg-[#d8ba63] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-bold cursor-pointer"
+            >
+              <QrCode className="w-5 h-5 shrink-0" />
+              <span className="leading-tight">تسجيل حضور</span>
+            </button>
+          )}
 
-        <button
-          type="button"
-          onClick={() => onNavigate('members')}
-          className="min-h-[60px] px-3 sm:px-4 rounded-xl border border-zinc-800/80 bg-[#0b0b0d] text-zinc-100 hover:border-zinc-700 hover:bg-[#141417] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer"
-        >
-          <Users className="w-5 h-5 text-zinc-300 shrink-0" />
-          <span className="leading-tight">عضو جديد</span>
-        </button>
+          {canCreateMember && (
+            <button
+              type="button"
+              onClick={() => onNavigate('members')}
+              className="min-h-[60px] px-3 sm:px-4 rounded-xl border border-zinc-800/80 bg-[#0b0b0d] text-zinc-100 hover:border-zinc-700 hover:bg-[#141417] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer"
+            >
+              <Users className="w-5 h-5 text-zinc-300 shrink-0" />
+              <span className="leading-tight">عضو جديد</span>
+            </button>
+          )}
 
-        <button
-          type="button"
-          onClick={() => onNavigate('finance')}
-          className="min-h-[60px] px-3 sm:px-4 rounded-xl border border-zinc-800/80 bg-[#0b0b0d] text-zinc-100 hover:border-zinc-700 hover:bg-[#141417] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer"
-        >
-          <Banknote className="w-5 h-5 text-zinc-300 shrink-0" />
-          <span className="leading-tight">تحصيل دفعة</span>
-        </button>
+          {canCollectPayment && (
+            <button
+              type="button"
+              onClick={() => onNavigate('finance')}
+              className="min-h-[60px] px-3 sm:px-4 rounded-xl border border-zinc-800/80 bg-[#0b0b0d] text-zinc-100 hover:border-zinc-700 hover:bg-[#141417] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer"
+            >
+              <Banknote className="w-5 h-5 text-zinc-300 shrink-0" />
+              <span className="leading-tight">تحصيل دفعة</span>
+            </button>
+          )}
 
-        <button
-          type="button"
-          onClick={() => onNavigate('subscriptions')}
-          className="min-h-[60px] px-3 sm:px-4 rounded-xl border border-zinc-800/80 bg-[#0b0b0d] text-zinc-100 hover:border-zinc-700 hover:bg-[#141417] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer"
-        >
-          <CreditCard className="w-5 h-5 text-zinc-300 shrink-0" />
-          <span className="leading-tight">تجديد اشتراك</span>
-        </button>
-      </section>
+          {canRenewSub && (
+            <button
+              type="button"
+              onClick={() => onNavigate('subscriptions')}
+              className="min-h-[60px] px-3 sm:px-4 rounded-xl border border-zinc-800/80 bg-[#0b0b0d] text-zinc-100 hover:border-zinc-700 hover:bg-[#141417] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer"
+            >
+              <CreditCard className="w-5 h-5 text-zinc-300 shrink-0" />
+              <span className="leading-tight">تجديد اشتراك</span>
+            </button>
+          )}
+        </section>
+      )}
 
       {/* Targeted Announcements Banner (auto-hides when empty) */}
       <AnnouncementsBanner currentUser={userProfile} onNavigate={onNavigate} />
 
       {/* Max 4 Summary Cards (tap through to their pages) */}
+      {summaryCards.length > 0 && (
       <section aria-label="ملخص اليوم">
         <div
           className={`grid grid-cols-2 gap-3 ${
-            summaryCards.length === 4 ? 'lg:grid-cols-4' : 'sm:grid-cols-3'
+            summaryCards.length === 4
+              ? 'lg:grid-cols-4'
+              : summaryCards.length === 3
+                ? 'sm:grid-cols-3'
+                : 'sm:grid-cols-2'
           }`}
         >
           {summaryCards.map((card) => {
@@ -403,6 +475,7 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
           })}
         </div>
       </section>
+      )}
 
       {/* Needs Your Attention (hidden when empty; limited to 5 items with View All) */}
       {loading ? (

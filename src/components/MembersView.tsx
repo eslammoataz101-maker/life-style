@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DocumentSnapshot } from 'firebase/firestore';
 import {
   AlertCircle,
+  Archive,
   CloudOff,
   Edit3,
   Eye,
@@ -13,16 +14,19 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { hasPermission } from '../config/permissions';
 import { listCoachesForSelection } from '../services/authService';
 import {
   listMembersPaginated,
   searchMembersGlobal,
   type MemberStatusFilter,
 } from '../services/membersService';
+import { archiveMemberToRecycleBin } from '../services/recycleBinService';
 import {
   getOperationsSummary,
   listSportsForSelection,
 } from '../services/sportsService';
+import { ArchiveReasonModal } from './ArchiveReasonModal';
 import {
   getCoachIdForUser,
   getMemberIdForUser,
@@ -68,11 +72,14 @@ export const MembersView: React.FC<MembersViewProps> = ({
   onInitialMemberHandled,
 }) => {
   const isAdminOrStaff = currentUser.role === 'admin' || currentUser.role === 'staff';
+  const canArchiveMember = hasPermission(currentUser, 'members.archive');
   const isCoach = currentUser.role === 'coach';
   const isTrainee = currentUser.role === 'trainee';
 
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [selectedInitialMember, setSelectedInitialMember] = useState<MemberProfile | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<MemberProfile | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
 
   useEffect(() => {
     if (initialMemberId) {
@@ -671,6 +678,17 @@ export const MembersView: React.FC<MembersViewProps> = ({
                                 <Edit3 className="w-4 h-4" />
                               </button>
                             )}
+                            {canArchiveMember && (
+                              <button
+                                type="button"
+                                onClick={() => setArchiveTarget(member)}
+                                title="نقل لسلة المحذوفات"
+                                aria-label={`أرشفة ${member.fullName}`}
+                                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-[#e05252] hover:bg-[#A52A2A]/15 transition-colors cursor-pointer"
+                              >
+                                <Archive className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -802,6 +820,16 @@ export const MembersView: React.FC<MembersViewProps> = ({
                           <Edit3 className="w-4 h-4" />
                         </button>
                       )}
+                      {canArchiveMember && (
+                        <button
+                          type="button"
+                          onClick={() => setArchiveTarget(member)}
+                          aria-label={`أرشفة ${member.fullName}`}
+                          className="min-h-[40px] min-w-[40px] px-2.5 rounded-lg border border-zinc-800 text-zinc-300 hover:border-[#A52A2A]/60 hover:text-[#e05252] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <Archive className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   </article>
                 );
@@ -842,6 +870,36 @@ export const MembersView: React.FC<MembersViewProps> = ({
             }
             handleRefresh(true);
             onDataChanged?.();
+          }}
+        />
+      )}
+
+      {archiveTarget && (
+        <ArchiveReasonModal
+          title="أرشفة ملف العضو"
+          targetName={archiveTarget.fullName}
+          description="سيتم إخفاء العضو من القوائم والبحث ونقله إلى سلة المحذوفات لمدة 30 يوماً (مع إيقاف حساب الدخول المرتبط به إن كنت تملك صلاحية إدارة الحسابات)، مع الاحتفاظ الكامل بالاشتراكات والمدفوعات والحضور."
+          busy={archiveBusy}
+          onClose={() => {
+            if (!archiveBusy) setArchiveTarget(null);
+          }}
+          onConfirm={async (reason) => {
+            setArchiveBusy(true);
+            try {
+              await archiveMemberToRecycleBin(
+                currentUser,
+                archiveTarget.id,
+                archiveTarget.fullName,
+                archiveTarget.userUid,
+                reason
+              );
+              setMembers((prev) => prev.filter((item) => item.id !== archiveTarget.id));
+              setNotice(`تم نقل العضو "${archiveTarget.fullName}" إلى سلة المحذوفات.`);
+              setArchiveTarget(null);
+              onDataChanged?.();
+            } finally {
+              setArchiveBusy(false);
+            }
           }}
         />
       )}

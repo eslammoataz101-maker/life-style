@@ -207,7 +207,18 @@ service cloud.firestore {
         'REWARD_APPROVED',
         'REWARD_REJECTED',
         'VOUCHER_REDEEMED',
-        'LOGIN_REISSUED'
+        'LOGIN_REISSUED',
+        'PERMISSIONS_UPDATED',
+        'SUPERADMIN_CHANGED',
+        'PRESET_CREATED',
+        'PRESET_UPDATED',
+        'PRESET_DELETED',
+        'PRESET_REAPPLIED',
+        'RECORD_ARCHIVED',
+        'RECORD_RESTORED',
+        'RECORD_PURGED',
+        'RECORD_ANONYMIZED',
+        'DATA_CORRECTED'
       ];
     }
 
@@ -258,7 +269,26 @@ service cloud.firestore {
         'JOIN_REQUEST_CONVERTED',
         'REWARD_APPROVED',
         'REWARD_REJECTED',
-        'VOUCHER_REDEEMED'
+        'VOUCHER_REDEEMED',
+        'PERMISSIONS_UPDATED',
+        'PRESET_REAPPLIED',
+        'RECORD_ARCHIVED',
+        'RECORD_RESTORED',
+        'PAYMENT_VOIDED',
+        'INCOME_VOIDED',
+        'EXPENSE_VOIDED',
+        'EXPENSE_APPROVED',
+        'CASH_CLOSING_VOIDED',
+        'SPORT_CREATED',
+        'SPORT_UPDATED',
+        'SPORT_ARCHIVED',
+        'SPORT_RESTORED',
+        'POINTS_ADJUSTED',
+        'USER_DISABLED',
+        'USER_ENABLED',
+        'ROLE_CHANGED',
+        'SETTINGS_UPDATED',
+        'FULL_BACKUP_EXPORTED'
       ];
     }
 
@@ -274,7 +304,18 @@ service cloud.firestore {
         'CLASS_DELIVERED_LOGGED',
         'BOOKING_ATTENDANCE_MARKED',
         'PLAN_TEMPLATE_SAVED',
-        'NOTIFICATION_SENT'
+        'NOTIFICATION_SENT',
+        'MEMBER_CREATED',
+        'CLASS_CREATED',
+        'CLASS_UPDATED',
+        'CLASS_ARCHIVED',
+        'SPORT_CREATED',
+        'SPORT_UPDATED',
+        'ANNOUNCEMENT_CREATED',
+        'ANNOUNCEMENT_ARCHIVED',
+        'ATTENDANCE_CHECKED_IN',
+        'ATTENDANCE_CHECKED_OUT',
+        'POINTS_ADJUSTED'
       ];
     }
 
@@ -289,7 +330,8 @@ service cloud.firestore {
     function isActiveUser() {
       return isSignedIn()
         && userDocExists(request.auth.uid)
-        && userDoc(request.auth.uid).data.active == true;
+        && userDoc(request.auth.uid).data.active == true
+        && userDoc(request.auth.uid).data.get('archived', false) != true;
     }
 
     function rawRole() {
@@ -297,11 +339,17 @@ service cloud.firestore {
     }
 
     function callerMemberId() {
-      return userDoc(request.auth.uid).data.get('memberId', request.auth.uid);
+      return userDoc(request.auth.uid).data.get('memberId', '') is string
+        && userDoc(request.auth.uid).data.get('memberId', '') != ''
+        ? userDoc(request.auth.uid).data.memberId
+        : request.auth.uid;
     }
 
     function callerCoachId() {
-      return userDoc(request.auth.uid).data.get('coachId', request.auth.uid);
+      return userDoc(request.auth.uid).data.get('coachId', '') is string
+        && userDoc(request.auth.uid).data.get('coachId', '') != ''
+        ? userDoc(request.auth.uid).data.coachId
+        : request.auth.uid;
     }
 
     function hasAdminMarker() {
@@ -311,6 +359,150 @@ service cloud.firestore {
 
     function rawIsAdmin() {
       return rawRole() == 'admin' && hasAdminMarker();
+    }
+
+    function rawIsSuperAdmin() {
+      return rawIsAdmin()
+        && (
+          userDoc(request.auth.uid).data.get('superAdmin', false) == true
+          || (
+            !('superAdmin' in userDoc(request.auth.uid).data)
+            && exists(/databases/$(database)/documents/system/setup)
+            && get(/databases/$(database)/documents/system/setup).data.firstAdminUid == request.auth.uid
+          )
+        );
+    }
+
+    function isSuperAdmin() {
+      return isActiveUser() && rawIsSuperAdmin();
+    }
+
+    function allPermissionKeys() {
+      return [
+        'members.view', 'members.create', 'members.edit', 'members.archive',
+        'subscriptions.view', 'subscriptions.create', 'subscriptions.renew', 'subscriptions.freeze', 'subscriptions.cancel',
+        'payments.view', 'payments.record', 'payments.void',
+        'expenses.view', 'expenses.record', 'expenses.approve',
+        'payroll.view',
+        'reports.operational', 'reports.financial',
+        'attendance.kiosk', 'attendance.manual', 'attendance.corrections',
+        'schedule.manage', 'sports.manage', 'plans.manage', 'joinRequests.manage',
+        'rewards.approve', 'points.adjust', 'announcements.manage',
+        'settings.manage', 'users.manage', 'audit.view', 'backup.export'
+      ];
+    }
+
+    // Legacy fallback ONLY for pre-migration staff docs with NO `permissions` field.
+    // Never grants sensitive permissions (payments.void, expenses.approve, payroll.view,
+    // reports.financial, points.adjust, settings.manage, users.manage, audit.view, backup.export, members.archive, sports.manage).
+    function isLegacyStaffDefaultPerm(perm) {
+      return rawRole() == 'staff'
+        && !('permissions' in userDoc(request.auth.uid).data)
+        && perm in [
+          'members.view', 'members.create', 'members.edit',
+          'subscriptions.view', 'subscriptions.create', 'subscriptions.renew', 'subscriptions.freeze', 'subscriptions.cancel',
+          'payments.view', 'payments.record',
+          'expenses.view', 'expenses.record',
+          'reports.operational',
+          'attendance.kiosk', 'attendance.manual', 'attendance.corrections',
+          'schedule.manage', 'plans.manage', 'joinRequests.manage',
+          'rewards.approve', 'announcements.manage'
+        ];
+    }
+
+    function rawHasPerm(perm) {
+      return rawIsAdmin()
+        || (
+          rawRole() in ['staff', 'coach']
+          && (
+            userDoc(request.auth.uid).data.get('permissions', {}).get(perm, false) == true
+            || isLegacyStaffDefaultPerm(perm)
+          )
+        );
+    }
+
+    function hasPerm(perm) {
+      return isActiveUser() && rawHasPerm(perm);
+    }
+
+    function canReadOpsRollup() {
+      return isActiveUser() && (rawHasPerm('reports.operational') || rawHasPerm('members.view') || rawHasPerm('attendance.manual'));
+    }
+
+    function canWriteOpsRollup() {
+      return isActiveUser() && (rawHasPerm('reports.operational') || rawHasPerm('members.create') || rawHasPerm('subscriptions.create') || rawHasPerm('subscriptions.renew') || rawHasPerm('subscriptions.freeze') || rawHasPerm('subscriptions.cancel') || rawHasPerm('payments.record') || rawHasPerm('attendance.manual') || rawHasPerm('schedule.manage'));
+    }
+
+    function canWriteFinanceRollup() {
+      return isActiveUser() && (rawHasPerm('payments.record') || rawHasPerm('payments.void') || rawHasPerm('expenses.record') || rawHasPerm('expenses.approve') || rawHasPerm('reports.financial'));
+    }
+
+    function canReadAttendanceRollup() {
+      return isActiveUser() && (rawHasPerm('reports.operational') || rawHasPerm('attendance.manual') || rawHasPerm('attendance.kiosk') || rawHasPerm('attendance.corrections'));
+    }
+
+    function canWriteAttendanceRollup() {
+      return isActiveUser() && (rawHasPerm('attendance.manual') || rawHasPerm('attendance.corrections') || rawHasPerm('reports.operational') || touchedOwnOpenVisit());
+    }
+
+    function canReadFinanceSettings() {
+      return isActiveUser() && (rawHasPerm('settings.manage') || rawHasPerm('payments.record') || rawHasPerm('expenses.record') || rawHasPerm('reports.financial'));
+    }
+
+    function canWritePointsRollup() {
+      return isActiveUser() && (rawHasPerm('points.adjust') || rawHasPerm('attendance.manual') || rawHasPerm('reports.operational'));
+    }
+
+    function canCreateSub() {
+      return isActiveUser() && (rawHasPerm('subscriptions.create') || rawHasPerm('subscriptions.renew'));
+    }
+
+    function isValidPermissionsMap(perms) {
+      return perms is map
+        && perms.size() <= 32
+        && perms.keys().hasOnly(allPermissionKeys())
+        && perms.values().hasOnly([true, false]);
+    }
+
+    function canGrantPerm(key, beforePerms, afterPerms) {
+      return afterPerms.get(key, false) != true
+        || beforePerms.get(key, false) == true
+        || rawHasPerm(key);
+    }
+
+    function canGrantChangedPerms(beforePerms, afterPerms) {
+      return canGrantPerm('members.view', beforePerms, afterPerms)
+        && canGrantPerm('members.create', beforePerms, afterPerms)
+        && canGrantPerm('members.edit', beforePerms, afterPerms)
+        && canGrantPerm('members.archive', beforePerms, afterPerms)
+        && canGrantPerm('subscriptions.view', beforePerms, afterPerms)
+        && canGrantPerm('subscriptions.create', beforePerms, afterPerms)
+        && canGrantPerm('subscriptions.renew', beforePerms, afterPerms)
+        && canGrantPerm('subscriptions.freeze', beforePerms, afterPerms)
+        && canGrantPerm('subscriptions.cancel', beforePerms, afterPerms)
+        && canGrantPerm('payments.view', beforePerms, afterPerms)
+        && canGrantPerm('payments.record', beforePerms, afterPerms)
+        && canGrantPerm('payments.void', beforePerms, afterPerms)
+        && canGrantPerm('expenses.view', beforePerms, afterPerms)
+        && canGrantPerm('expenses.record', beforePerms, afterPerms)
+        && canGrantPerm('expenses.approve', beforePerms, afterPerms)
+        && canGrantPerm('payroll.view', beforePerms, afterPerms)
+        && canGrantPerm('reports.operational', beforePerms, afterPerms)
+        && canGrantPerm('reports.financial', beforePerms, afterPerms)
+        && canGrantPerm('attendance.kiosk', beforePerms, afterPerms)
+        && canGrantPerm('attendance.manual', beforePerms, afterPerms)
+        && canGrantPerm('attendance.corrections', beforePerms, afterPerms)
+        && canGrantPerm('schedule.manage', beforePerms, afterPerms)
+        && canGrantPerm('sports.manage', beforePerms, afterPerms)
+        && canGrantPerm('plans.manage', beforePerms, afterPerms)
+        && canGrantPerm('joinRequests.manage', beforePerms, afterPerms)
+        && canGrantPerm('rewards.approve', beforePerms, afterPerms)
+        && canGrantPerm('points.adjust', beforePerms, afterPerms)
+        && canGrantPerm('announcements.manage', beforePerms, afterPerms)
+        && canGrantPerm('settings.manage', beforePerms, afterPerms)
+        && canGrantPerm('users.manage', beforePerms, afterPerms)
+        && canGrantPerm('audit.view', beforePerms, afterPerms)
+        && canGrantPerm('backup.export', beforePerms, afterPerms);
     }
 
     function rawIsAdminOrStaff() {
@@ -334,8 +526,13 @@ service cloud.firestore {
     }
 
     function touchedOwnOpenVisit() {
-      return getAfter(/databases/$(database)/documents/openVisits/$(callerMemberId())).data.updatedAt == request.time
-        || getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.updatedAt == request.time;
+      return (
+        existsAfter(/databases/$(database)/documents/openVisits/$(callerMemberId()))
+        && getAfter(/databases/$(database)/documents/openVisits/$(callerMemberId())).data.updatedAt == request.time
+      ) || (
+        existsAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/openVisits/$(request.auth.uid)).data.updatedAt == request.time
+      );
     }
 
     function canWriteSelfOpenVisit(id, qr) {
@@ -397,6 +594,7 @@ service cloud.firestore {
           'geofenceEnabled', 'gymLatitude', 'gymLongitude', 'geofenceRadiusMeters',
           'whatsappTemplateExpiring', 'whatsappTemplateDebt', 'whatsappTemplateAbsent',
           'joinFormEnabled', 'joinFormWelcomeText', 'joinFormRetentionDays', 'whatsappTemplateJoinReply',
+          'checkInDiagnosticsEnabled',
           'updatedAt', 'updatedBy'
         ])
         && isValidString(data.gymName, 2, 100)
@@ -425,6 +623,7 @@ service cloud.firestore {
         && (!('joinFormWelcomeText' in data) || isValidString(data.joinFormWelcomeText, 0, 500))
         && (!('joinFormRetentionDays' in data) || (data.joinFormRetentionDays is int && data.joinFormRetentionDays >= 7 && data.joinFormRetentionDays <= 365))
         && (!('whatsappTemplateJoinReply' in data) || isValidString(data.whatsappTemplateJoinReply, 0, 500))
+        && (!('checkInDiagnosticsEnabled' in data) || data.checkInDiagnosticsEnabled is bool)
         && data.updatedAt == request.time
         && isValidId(data.updatedBy)
         && data.updatedBy == request.auth.uid;
@@ -449,6 +648,9 @@ service cloud.firestore {
           'uid', 'username', 'phone', 'fullName', 'fullNameLower', 'role', 'active',
           'authEmail', 'recoveryEmail', 'photoUrl', 'assignedCoachId',
           'mustChangePassword', 'passwordChangedAt', 'memberId', 'coachId', 'replacedByUid',
+          'superAdmin', 'permissions', 'presetId', 'presetName',
+          'archived', 'archivedAt', 'archivedBy', 'archiveReason',
+          'anonymized', 'anonymizedAt', 'anonymizedBy',
           'leaderboardOptIn', 'notes',
           'createdAt', 'updatedAt', 'createdBy'
         ])
@@ -473,8 +675,39 @@ service cloud.firestore {
         && (!('memberId' in data) || data.memberId == '' || isValidId(data.memberId))
         && (!('coachId' in data) || data.coachId == '' || isValidId(data.coachId))
         && (!('replacedByUid' in data) || data.replacedByUid == '' || isValidId(data.replacedByUid))
+        && (!('superAdmin' in data) || (data.superAdmin is bool && (!data.superAdmin || data.role == 'admin')))
+        && (!('permissions' in data) || (isValidPermissionsMap(data.permissions) && (data.role != 'trainee' || data.permissions.size() == 0)))
+        && (!('presetId' in data) || isValidString(data.presetId, 0, 128))
+        && (!('presetName' in data) || isValidString(data.presetName, 0, 80))
+        && (!('archived' in data) || data.archived is bool)
+        && (!('archivedAt' in data) || data.archivedAt == null || data.archivedAt is timestamp)
+        && (!('archivedBy' in data) || data.archivedBy == '' || isValidId(data.archivedBy))
+        && (!('archiveReason' in data) || isValidString(data.archiveReason, 0, 300))
+        && (!('anonymized' in data) || data.anonymized is bool)
+        && (!('anonymizedAt' in data) || data.anonymizedAt == null || data.anonymizedAt is timestamp)
+        && (!('anonymizedBy' in data) || data.anonymizedBy == '' || isValidId(data.anonymizedBy))
         && data.leaderboardOptIn is bool
         && isValidString(data.notes, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && isValidId(data.createdBy);
+    }
+
+    function isValidRolePreset(data, presetId) {
+      return hasKeys(data, [
+          'id', 'name', 'description', 'targetRole', 'permissions',
+          'createdAt', 'updatedAt', 'createdBy'
+        ], [
+          'id', 'name', 'description', 'targetRole', 'permissions', 'isSystem',
+          'createdAt', 'updatedAt', 'createdBy'
+        ])
+        && isValidId(data.id)
+        && data.id == presetId
+        && isValidString(data.name, 2, 80)
+        && isValidString(data.description, 0, 300)
+        && data.targetRole in ['staff', 'coach']
+        && isValidPermissionsMap(data.permissions)
+        && (!('isSystem' in data) || data.isSystem is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy);
@@ -504,12 +737,16 @@ service cloud.firestore {
     }
 
     function isValidAccountsSummary(data) {
-      return hasExactKeys(data, [
+      return hasKeys(data, [
           'totalUsers', 'activeAdmins', 'activeStaff',
+          'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'
+        ], [
+          'totalUsers', 'activeAdmins', 'activeSuperAdmins', 'activeStaff',
           'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'
         ])
         && data.totalUsers is number && data.totalUsers >= 0
         && data.activeAdmins is number && data.activeAdmins >= 0
+        && (!('activeSuperAdmins' in data) || (data.activeSuperAdmins is number && data.activeSuperAdmins >= 0))
         && data.activeStaff is number && data.activeStaff >= 0
         && data.activeCoaches is number && data.activeCoaches >= 0
         && data.activeTrainees is number && data.activeTrainees >= 0
@@ -554,12 +791,19 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidArchiveMeta(data) {
+      return (!('archived' in data) || data.archived is bool)
+        && (!('archivedAt' in data) || data.archivedAt == null || data.archivedAt is timestamp)
+        && (!('archivedBy' in data) || data.archivedBy == '' || isValidId(data.archivedBy))
+        && (!('archiveReason' in data) || isValidString(data.archiveReason, 0, 300));
+    }
+
     function isValidSport(data, sportId) {
-      return hasExactKeys(data, [
+      return hasBaseAndOptKeys(data, [
           'id', 'name', 'nameLower', 'icon', 'color', 'description',
           'maxCapacity', 'defaultCoachIds', 'defaultCoachNames', 'active',
           'createdAt', 'updatedAt', 'createdBy'
-        ])
+        ], ['archived', 'archivedAt', 'archivedBy', 'archiveReason'])
         && data.id == sportId
         && isValidString(data.name, 2, 80)
         && isValidString(data.nameLower, 2, 100)
@@ -574,17 +818,18 @@ service cloud.firestore {
         && isValidStringList(data.defaultCoachNames, 0, 20)
         && data.defaultCoachIds.size() == data.defaultCoachNames.size()
         && data.active is bool
+        && isValidArchiveMeta(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy);
     }
 
     function isValidPlan(data, planId) {
-      return hasExactKeys(data, [
+      return hasBaseAndOptKeys(data, [
           'id', 'name', 'nameLower', 'sportIds', 'sportNames', 'type',
           'durationDays', 'sessionCount', 'priceEgp', 'allowedFreezeDays',
           'description', 'active', 'createdAt', 'updatedAt', 'createdBy'
-        ])
+        ], ['archived', 'archivedAt', 'archivedBy', 'archiveReason'])
         && data.id == planId
         && isValidString(data.name, 2, 100)
         && isValidString(data.nameLower, 2, 120)
@@ -599,6 +844,7 @@ service cloud.firestore {
         && data.allowedFreezeDays is number && data.allowedFreezeDays >= 0 && data.allowedFreezeDays <= 180
         && isValidString(data.description, 0, 400)
         && data.active is bool
+        && isValidArchiveMeta(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy);
@@ -613,7 +859,7 @@ service cloud.firestore {
           'remainingSessions', 'totalDebtEgp', 'attendanceCount', 'lastAttendanceAt',
           'latestWeightKg', 'latestHeightCm', 'latestBodyFatPct', 'active',
           'createdAt', 'updatedAt', 'createdBy'
-        ], ['goalWeightKg'])
+        ], ['goalWeightKg', 'archived', 'archivedAt', 'archivedBy', 'archiveReason', 'anonymized', 'anonymizedAt', 'anonymizedBy'])
         && data.id == memberId
         && isValidId(data.userUid)
         && isValidString(data.fullName, 2, 100)
@@ -645,6 +891,10 @@ service cloud.firestore {
         && data.latestHeightCm is number && data.latestHeightCm >= 0 && data.latestHeightCm <= 260
         && data.latestBodyFatPct is number && data.latestBodyFatPct >= 0 && data.latestBodyFatPct <= 80
         && data.active is bool
+        && isValidArchiveMeta(data)
+        && (!('anonymized' in data) || data.anonymized is bool)
+        && (!('anonymizedAt' in data) || data.anonymizedAt == null || data.anonymizedAt is timestamp)
+        && (!('anonymizedBy' in data) || data.anonymizedBy == '' || isValidId(data.anonymizedBy))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy);
@@ -812,12 +1062,12 @@ service cloud.firestore {
     }
 
     function isValidGymClass(data, classId) {
-      return hasExactKeys(data, [
+      return hasBaseAndOptKeys(data, [
           'id', 'title', 'sportId', 'sportName', 'sportColor', 'coachId', 'coachName',
           'room', 'dayOfWeek', 'startTime', 'endTime', 'startMinutes', 'endMinutes',
           'capacity', 'bookedCount', 'waitlistCount', 'recurringWeekly', 'active',
           'notes', 'createdAt', 'updatedAt', 'createdBy'
-        ])
+        ], ['archived', 'archivedAt', 'archivedBy', 'archiveReason'])
         && data.id == classId
         && isValidString(data.title, 2, 100)
         && isValidId(data.sportId)
@@ -836,6 +1086,7 @@ service cloud.firestore {
         && data.waitlistCount is number && data.waitlistCount >= 0 && data.waitlistCount <= 200
         && data.recurringWeekly is bool
         && data.active is bool
+        && isValidArchiveMeta(data)
         && isValidString(data.notes, 0, 300)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
@@ -1277,11 +1528,11 @@ service cloud.firestore {
     }
 
     function isValidPlanTemplate(data, templateId) {
-      return hasExactKeys(data, [
+      return hasBaseAndOptKeys(data, [
           'id', 'coachId', 'coachName', 'title', 'goal', 'scheduleSummary',
           'instructions', 'dietNotes', 'exercises', 'usageCount', 'active',
           'createdAt', 'updatedAt', 'createdBy'
-        ])
+        ], ['archived', 'archivedAt', 'archivedBy', 'archiveReason'])
         && data.id == templateId
         && isValidId(data.coachId)
         && isValidString(data.coachName, 2, 100)
@@ -1293,6 +1544,7 @@ service cloud.firestore {
         && isValidStringList(data.exercises, 0, 40)
         && data.usageCount is int && data.usageCount >= 0 && data.usageCount <= 10000
         && data.active is bool
+        && isValidArchiveMeta(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy);
@@ -1324,11 +1576,11 @@ service cloud.firestore {
     }
 
     function isValidAnnouncement(data, announcementId) {
-      return hasExactKeys(data, [
+      return hasBaseAndOptKeys(data, [
           'id', 'title', 'body', 'audienceType', 'targetRole',
           'targetSportId', 'targetSportName', 'expiresAt', 'priority',
           'active', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
-        ])
+        ], ['archived', 'archivedAt', 'archivedBy', 'archiveReason'])
         && data.id == announcementId
         && isValidString(data.title, 2, 120)
         && isValidString(data.body, 2, 1000)
@@ -1341,6 +1593,7 @@ service cloud.firestore {
         && isValidDateStr(data.expiresAt)
         && data.priority in ['normal', 'important']
         && data.active is bool
+        && isValidArchiveMeta(data)
         && isValidId(data.createdBy)
         && isValidString(data.createdByName, 1, 100)
         && data.createdAt is timestamp
@@ -1374,11 +1627,11 @@ service cloud.firestore {
     }
 
     function isValidExercise(data, exerciseId) {
-      return hasExactKeys(data, [
+      return hasBaseAndOptKeys(data, [
           'id', 'title', 'titleLower', 'muscleGroup', 'sportId', 'sportName',
           'difficulty', 'equipment', 'setsReps', 'videoUrl', 'thumbnailUrl',
           'instructions', 'tips', 'active', 'createdAt', 'updatedAt', 'createdBy', 'createdByName'
-        ])
+        ], ['archived', 'archivedAt', 'archivedBy', 'archiveReason'])
         && data.id == exerciseId
         && isValidString(data.title, 2, 120)
         && isValidString(data.titleLower, 2, 140)
@@ -1393,6 +1646,7 @@ service cloud.firestore {
         && isValidString(data.instructions, 0, 1500)
         && isValidString(data.tips, 0, 600)
         && data.active is bool
+        && isValidArchiveMeta(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy)
@@ -1864,11 +2118,11 @@ service cloud.firestore {
     }
 
     function isValidReward(data, rewardId) {
-      return hasExactKeys(data, [
+      return hasBaseAndOptKeys(data, [
           'id', 'name', 'description', 'pointsCost', 'type', 'discountValue',
           'estimatedCostEgp', 'monthlyLimit', 'stockRemaining', 'expiryDays',
           'active', 'createdAt', 'updatedAt', 'createdBy', 'createdByName'
-        ])
+        ], ['archived', 'archivedAt', 'archivedBy', 'archiveReason'])
         && data.id == rewardId
         && isValidString(data.name, 2, 100)
         && isValidString(data.description, 0, 400)
@@ -1882,6 +2136,7 @@ service cloud.firestore {
         && isIntRange(data.stockRemaining, -1, 100000)
         && isIntRange(data.expiryDays, 1, 365)
         && data.active is bool
+        && isValidArchiveMeta(data)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && isValidId(data.createdBy)
@@ -1969,11 +2224,11 @@ service cloud.firestore {
       allow list: if false;
       allow create: if isSignedIn()
         && isValidSystemSettings(incoming())
-        && (isAdmin() || isFirstRunBootstrap());
+        && (hasPerm('settings.manage') || isFirstRunBootstrap());
       allow update: if isSignedIn()
         && isValidSystemSettings(incoming())
-        && isAdmin()
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && hasPerm('settings.manage')
+        && isChangedOnly([
           'gymName', 'gymNameEn', 'phone', 'address', 'workingHours',
           'bookingCancelHoursBefore',
           'expiredCheckInMode', 'autoCloseVisitsTime',
@@ -1982,6 +2237,7 @@ service cloud.firestore {
           'geofenceEnabled', 'gymLatitude', 'gymLongitude', 'geofenceRadiusMeters',
           'whatsappTemplateExpiring', 'whatsappTemplateDebt', 'whatsappTemplateAbsent',
           'joinFormEnabled', 'joinFormWelcomeText', 'joinFormRetentionDays', 'whatsappTemplateJoinReply',
+          'checkInDiagnosticsEnabled',
           'updatedAt', 'updatedBy'
         ]);
       allow delete: if false;
@@ -1993,8 +2249,29 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if isSignedIn()
         && isValidPublicGymProfile(incoming())
-        && (isAdmin() || isFirstRunBootstrap());
+        && (hasPerm('settings.manage') || isFirstRunBootstrap());
       allow delete: if false;
+    }
+
+    // Role Permission Presets (templates copied onto user docs at apply time)
+    match /rolePresets/{presetId} {
+      allow read: if isActiveUser() && (rawIsAdmin() || rawHasPerm('users.manage'));
+      allow create: if isValidId(presetId)
+        && isAdmin()
+        && isValidRolePreset(incoming(), presetId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().createdBy == request.auth.uid;
+      allow update: if isValidId(presetId)
+        && isAdmin()
+        && isValidRolePreset(incoming(), presetId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(presetId)
+        && isAdmin()
+        && existing().get('isSystem', false) != true;
     }
 
     match /admins/{uid} {
@@ -2006,22 +2283,29 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().createdBy == request.auth.uid
         && (
-          isAdmin()
+          isSuperAdmin()
           || (isFirstRunBootstrap() && uid == request.auth.uid && incoming().active == true)
         );
       allow update: if isSignedIn()
         && isValidId(uid)
         && isValidAdminMarker(incoming(), uid)
-        && isAdmin()
+        && isSuperAdmin()
         && uid != request.auth.uid
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().createdBy == existing().createdBy
-        && incoming().diff(existing()).affectedKeys().hasOnly(['active']);
+        && (
+          incoming().active == true
+          || !exists(/databases/$(database)/documents/summary/accounts)
+          || get(/databases/$(database)/documents/summary/accounts).data.activeAdmins > 1
+        )
+        && isChangedOnly(['active']);
       allow delete: if isSignedIn()
         && isValidId(uid)
-        && isAdmin()
-        && uid != request.auth.uid;
+        && isSuperAdmin()
+        && uid != request.auth.uid
+        && (!exists(/databases/$(database)/documents/summary/accounts)
+            || get(/databases/$(database)/documents/summary/accounts).data.activeAdmins > 1);
     }
 
     match /users/{uid} {
@@ -2030,14 +2314,16 @@ service cloud.firestore {
         && (
           request.auth.uid == uid
           || isAdmin()
-          || (isStaff() && existing().role in ['trainee', 'coach', 'staff'])
+          || (hasPerm('users.manage') && existing().role in ['trainee', 'coach', 'staff'])
+          || (hasPerm('members.view') && existing().role == 'trainee')
           || (isCoach() && existing().role == 'trainee' && existing().assignedCoachId == callerCoachId())
         );
 
       allow list: if isSignedIn()
         && (
           isAdmin()
-          || (isStaff() && resource.data.role in ['trainee', 'coach', 'staff'])
+          || (hasPerm('users.manage') && resource.data.role in ['trainee', 'coach', 'staff'])
+          || (hasPerm('members.view') && resource.data.role == 'trainee')
           || (isCoach() && resource.data.role == 'trainee' && resource.data.assignedCoachId == callerCoachId())
         );
 
@@ -2049,20 +2335,43 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid
         && (!('replacedByUid' in incoming()) || incoming().replacedByUid == '' || isAdmin())
         && (
-          isAdmin()
-          || (
-            isStaff()
-            && incoming().role == 'trainee'
-            && incoming().active == true
-            && (!('memberId' in incoming()) || incoming().memberId == '' || incoming().memberId == uid)
-            && (!('coachId' in incoming()) || incoming().coachId == '')
-          )
-          || (
+          // First-run bootstrap creates the initial superAdmin account
+          (
             isFirstRunBootstrap()
             && uid == request.auth.uid
             && incoming().role == 'admin'
             && incoming().active == true
             && incoming().mustChangePassword == false
+            && incoming().get('superAdmin', true) == true
+          )
+          ||
+          // SuperAdmin can create any account type including admin / superAdmin
+          isSuperAdmin()
+          ||
+          // Regular admin (non-superAdmin) can create staff, coach, trainee (never admin/superAdmin)
+          (
+            isAdmin()
+            && incoming().role in ['staff', 'coach', 'trainee']
+            && incoming().get('superAdmin', false) == false
+          )
+          ||
+          // Delegate with users.manage can create staff/coach/trainee ONLY with permissions they themselves hold
+          (
+            hasPerm('users.manage')
+            && incoming().role in ['staff', 'coach', 'trainee']
+            && incoming().get('superAdmin', false) == false
+            && canGrantChangedPerms({}, incoming().get('permissions', {}))
+          )
+          ||
+          // Staff with members.create can create trainee accounts (no custom permissions)
+          (
+            hasPerm('members.create')
+            && incoming().role == 'trainee'
+            && incoming().active == true
+            && incoming().get('superAdmin', false) == false
+            && incoming().get('permissions', {}).size() == 0
+            && (!('memberId' in incoming()) || incoming().memberId == '' || incoming().memberId == uid)
+            && (!('coachId' in incoming()) || incoming().coachId == '')
           )
         );
 
@@ -2077,37 +2386,91 @@ service cloud.firestore {
         && incoming().get('coachId', '') == existing().get('coachId', '')
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Admin updating another account's management fields (or stamping replacedByUid during login reissue)
+          // Tier 1a: SuperAdmin managing another account (including superAdmin flag, role, permissions, archive/restore)
           (
-            isAdmin()
+            isSuperAdmin()
             && uid != request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && (
+              (existing().get('superAdmin', false) != true || (incoming().role == 'admin' && incoming().active == true && incoming().get('archived', false) != true && incoming().get('superAdmin', false) == true))
+              || !exists(/databases/$(database)/documents/summary/accounts)
+              || get(/databases/$(database)/documents/summary/accounts).data.get('activeSuperAdmins', 2) > 1
+            )
+            && (
+              (existing().role != 'admin' || (incoming().role == 'admin' && incoming().active == true && incoming().get('archived', false) != true))
+              || !exists(/databases/$(database)/documents/summary/accounts)
+              || get(/databases/$(database)/documents/summary/accounts).data.activeAdmins > 1
+            )
+            && isChangedOnly([
               'fullName', 'fullNameLower', 'username', 'phone', 'role', 'active',
               'recoveryEmail', 'photoUrl', 'assignedCoachId',
-              'mustChangePassword', 'replacedByUid', 'notes', 'updatedAt'
+              'mustChangePassword', 'replacedByUid', 'superAdmin',
+              'permissions', 'presetId', 'presetName',
+              'archived', 'archivedAt', 'archivedBy', 'archiveReason',
+              'anonymized', 'anonymizedAt', 'anonymizedBy',
+              'notes', 'updatedAt'
             ])
           )
           ||
-          // Tier 1b: Admin updating own profile
+          // Tier 1b: Regular Admin managing another non-admin account (cannot touch admin/superAdmin)
+          (
+            isAdmin()
+            && uid != request.auth.uid
+            && existing().role in ['staff', 'coach', 'trainee']
+            && existing().get('superAdmin', false) != true
+            && incoming().role in ['staff', 'coach', 'trainee']
+            && incoming().get('superAdmin', false) == false
+            && isChangedOnly([
+              'fullName', 'fullNameLower', 'username', 'phone', 'role', 'active',
+              'recoveryEmail', 'photoUrl', 'assignedCoachId',
+              'mustChangePassword', 'replacedByUid',
+              'permissions', 'presetId', 'presetName',
+              'archived', 'archivedAt', 'archivedBy', 'archiveReason',
+              'notes', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 1c: Admin updating own non-privilege profile fields (cannot change role, active, superAdmin, permissions, archived)
           (
             isAdmin()
             && uid == request.auth.uid
             && incoming().active == true
             && incoming().role == 'admin'
+            && incoming().get('superAdmin', false) == existing().get('superAdmin', false)
+            && incoming().get('permissions', {}) == existing().get('permissions', {})
             && incoming().mustChangePassword == existing().mustChangePassword
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'fullName', 'fullNameLower', 'username', 'phone', 'recoveryEmail',
               'photoUrl', 'leaderboardOptIn', 'notes', 'updatedAt'
             ])
           )
           ||
-          // Tier 1c: Staff updating trainee operational profile link (never role or active escalation)
+          // Tier 1d: Delegate with users.manage updating another non-admin account (ONLY permissions they hold themselves; never self!)
           (
-            isStaff()
+            hasPerm('users.manage')
+            && uid != request.auth.uid
+            && existing().role in ['staff', 'coach', 'trainee']
+            && existing().get('superAdmin', false) != true
+            && incoming().role in ['staff', 'coach', 'trainee']
+            && incoming().get('superAdmin', false) == false
+            && incoming().mustChangePassword == existing().mustChangePassword
+            && canGrantChangedPerms(existing().get('permissions', {}), incoming().get('permissions', {}))
+            && isChangedOnly([
+              'fullName', 'fullNameLower', 'phone', 'role', 'active',
+              'recoveryEmail', 'photoUrl', 'assignedCoachId',
+              'permissions', 'presetId', 'presetName',
+              'archived', 'archivedAt', 'archivedBy', 'archiveReason',
+              'notes', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 1e: Staff with members.edit updating trainee operational profile (never role, active, or permissions)
+          (
+            hasPerm('members.edit')
             && existing().role == 'trainee'
             && incoming().role == 'trainee'
+            && incoming().active == existing().active
             && incoming().mustChangePassword == existing().mustChangePassword
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'fullName', 'fullNameLower', 'phone', 'photoUrl', 'assignedCoachId', 'notes', 'updatedAt'
             ])
           )
@@ -2116,7 +2479,7 @@ service cloud.firestore {
           (
             isActiveUser()
             && uid == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'photoUrl', 'leaderboardOptIn', 'updatedAt'
             ])
           )
@@ -2131,13 +2494,27 @@ service cloud.firestore {
             && incoming().passwordChangedAt == request.time
             && incoming().role == existing().role
             && incoming().active == existing().active
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'mustChangePassword', 'passwordChangedAt', 'updatedAt'
             ])
           )
         );
 
-      allow delete: if false;
+      // Permanent deletion strictly superAdmin-only, from recycle bin (archived == true), never self, never last superAdmin or admin
+      allow delete: if isSuperAdmin()
+        && isValidId(uid)
+        && uid != request.auth.uid
+        && existing().get('archived', false) == true
+        && (
+          existing().get('superAdmin', false) != true
+          || (exists(/databases/$(database)/documents/summary/accounts)
+              && get(/databases/$(database)/documents/summary/accounts).data.get('activeSuperAdmins', 0) > 1)
+        )
+        && (
+          existing().role != 'admin'
+          || (exists(/databases/$(database)/documents/summary/accounts)
+              && get(/databases/$(database)/documents/summary/accounts).data.activeAdmins > 1)
+        );
     }
 
     match /loginIndex/{lookupId} {
@@ -2147,22 +2524,21 @@ service cloud.firestore {
         && isValidId(lookupId)
         && lookupId.size() == 64
         && isValidLoginIndex(incoming())
-        && (isAdmin() || isStaff() || isFirstRunBootstrap());
+        && (hasPerm('users.manage') || hasPerm('members.create') || isFirstRunBootstrap());
       allow update: if isSignedIn()
         && isValidId(lookupId)
         && lookupId.size() == 64
         && isValidLoginIndex(incoming())
-        && isAdmin()
-        && incoming().diff(existing()).affectedKeys().hasOnly(['authEmail', 'lookupType', 'updatedAt']);
+        && (isActiveUser() && (rawIsAdmin() || rawHasPerm('users.manage')))
+        && isChangedOnly(['authEmail', 'lookupType', 'updatedAt']);
       allow delete: if isSignedIn()
         && isValidId(lookupId)
         && lookupId.size() == 64
-        && isAdmin();
+        && isActiveUser() && (rawIsAdmin() || rawHasPerm('users.manage') || rawHasPerm('members.archive'));
     }
 
     match /auditLogs/{logId} {
-      allow get: if isValidId(logId) && isAdmin();
-      allow list: if isAdmin();
+      allow read: if hasPerm('audit.view');
       allow create: if isValidId(logId)
         && isValidAuditLog(incoming())
         && (
@@ -2187,7 +2563,7 @@ service cloud.firestore {
     }
 
     match /summary/accounts {
-      allow get: if isAdmin();
+      allow get: if isActiveUser() && (rawIsAdmin() || rawHasPerm('users.manage'));
       allow list: if false;
       allow create: if isValidAccountsSummary(incoming())
         && (isAdmin() || isFirstRunBootstrap());
@@ -2196,14 +2572,20 @@ service cloud.firestore {
         && (
           (
             rawIsAdmin()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'totalUsers', 'activeAdmins', 'activeStaff',
+            && isChangedOnly([
+              'totalUsers', 'activeAdmins', 'activeSuperAdmins', 'activeStaff',
               'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'
             ])
           )
           || (
-            rawRole() == 'staff'
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            rawHasPerm('users.manage')
+            && isChangedOnly([
+              'totalUsers', 'activeStaff', 'activeCoaches', 'activeTrainees', 'disabledUsers', 'updatedAt'
+            ])
+          )
+          || (
+            rawHasPerm('members.create')
+            && isChangedOnly([
               'totalUsers', 'activeTrainees', 'updatedAt'
             ])
           )
@@ -2212,21 +2594,21 @@ service cloud.firestore {
     }
 
     match /summary/operations {
-      allow get: if isAdminOrStaff();
+      allow get: if canReadOpsRollup() || hasPerm('subscriptions.view');
       allow list: if false;
       allow create, update: if isSignedIn()
         && isValidOperationsSummary(incoming())
-        && isAdminOrStaff();
+        && isActiveUser() && (rawHasPerm('reports.operational') || rawHasPerm('members.create') || rawHasPerm('members.edit') || rawHasPerm('subscriptions.create') || rawHasPerm('subscriptions.renew') || rawHasPerm('subscriptions.freeze') || rawHasPerm('subscriptions.cancel') || rawHasPerm('plans.manage') || rawHasPerm('sports.manage') || rawHasPerm('schedule.manage') || rawHasPerm('users.manage'));
       allow delete: if false;
     }
 
-    // Admin-only read; Staff can increment totals atomically when recording/voiding a payment without reading profit
+    // Financial summary readable ONLY with reports.financial (admin has all); updated atomically on financial writes
     match /summary/finance {
-      allow get: if isAdmin();
+      allow get: if hasPerm('reports.financial');
       allow list: if false;
       allow create, update: if isSignedIn()
         && isValidFinanceSummary(incoming())
-        && isAdminOrStaff();
+        && canWriteFinanceRollup();
       allow delete: if false;
     }
 
@@ -2234,55 +2616,52 @@ service cloud.firestore {
     // Phase 2 Collection Rules
     // =========================================================================
 
-    // 1. Sports / Activities (Admin writes; active sports are publicly readable for the Join Community lead form)
+    // 1. Sports / Activities (sports.manage writes; active sports are publicly readable for the Join Community lead form)
     match /sports/{sportId} {
-      allow get: if isValidId(sportId)
-        && (
-          existing().active == true
-          || (isActiveUser() && (rawIsAdminOrStaff() || rawRole() == 'coach'))
-        );
-      allow list: if resource.data.active == true
-        || (isActiveUser() && (rawIsAdminOrStaff() || rawRole() == 'coach'));
+      allow read: if resource.data.active == true
+        || (isActiveUser() && (rawHasPerm('sports.manage') || rawHasPerm('members.view') || rawHasPerm('schedule.manage') || rawRole() == 'coach'));
       allow create: if isValidId(sportId)
         && isValidSport(incoming(), sportId)
-        && isAdmin()
+        && hasPerm('sports.manage')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().createdBy == request.auth.uid;
       allow update: if isValidId(sportId)
         && isValidSport(incoming(), sportId)
-        && isAdmin()
+        && hasPerm('sports.manage')
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'name', 'nameLower', 'icon', 'color', 'description',
-          'maxCapacity', 'defaultCoachIds', 'defaultCoachNames', 'active', 'updatedAt'
+          'maxCapacity', 'defaultCoachIds', 'defaultCoachNames', 'active',
+          'archived', 'archivedAt', 'archivedBy', 'archiveReason', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isSuperAdmin()
+        && isValidId(sportId)
+        && (existing().get('archived', false) == true || existing().active == false);
     }
 
-    // 2. Subscription Plans (Admin & Staff manage; trainees read active plans only)
+    // 2. Subscription Plans (plans.manage writes; trainees read active plans only)
     match /plans/{planId} {
-      allow get: if isValidId(planId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || rawRole() == 'coach' || existing().active == true);
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || rawRole() == 'coach' || resource.data.active == true);
+      allow read: if isActiveUser()
+        && (rawHasPerm('plans.manage') || rawHasPerm('subscriptions.view') || rawRole() == 'coach' || resource.data.active == true);
       allow create: if isValidId(planId)
         && isValidPlan(incoming(), planId)
-        && isAdminOrStaff()
+        && hasPerm('plans.manage')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().createdBy == request.auth.uid;
       allow update: if isValidId(planId)
         && isValidPlan(incoming(), planId)
-        && isAdminOrStaff()
+        && hasPerm('plans.manage')
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'name', 'nameLower', 'sportIds', 'sportNames', 'type',
           'durationDays', 'sessionCount', 'priceEgp', 'allowedFreezeDays',
-          'description', 'active', 'updatedAt'
+          'description', 'active', 'archived', 'archivedAt', 'archivedBy', 'archiveReason', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isSuperAdmin()
+        && isValidId(planId)
+        && (existing().get('archived', false) == true || existing().active == false);
     }
 
     // 3. Members & Measurements Subcollection (Strict RBAC + Master Gate + Relink Support)
@@ -2290,20 +2669,20 @@ service cloud.firestore {
       allow get: if isValidId(memberId)
         && isActiveUser()
         && (
-          rawIsAdminOrStaff()
+          rawHasPerm('members.view')
           || (rawRole() == 'coach' && existing().assignedCoachId == callerCoachId())
           || callerMemberId() == memberId
         );
       allow list: if isActiveUser()
         && (
-          rawIsAdminOrStaff()
+          rawHasPerm('members.view')
           || (rawRole() == 'coach' && resource.data.assignedCoachId == callerCoachId())
           || resource.data.userUid == request.auth.uid
           || resource.data.id == callerMemberId()
         );
       allow create: if isValidId(memberId)
         && isValidMember(incoming(), memberId)
-        && isAdminOrStaff()
+        && hasPerm('members.create')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().createdBy == request.auth.uid;
@@ -2312,17 +2691,39 @@ service cloud.firestore {
         && isValidMember(incoming(), memberId)
         && incoming().updatedAt == request.time
         && (
-          // Tier 1: Admin & Staff member management (only Admin can relink userUid)
+          // Tier 1: Members edit / archive / subscription / payment / attendance updates (only Admin can relink userUid)
           (
-            rawIsAdminOrStaff()
+            (
+              rawHasPerm('members.edit')
+              || rawHasPerm('members.archive')
+              || rawHasPerm('subscriptions.create')
+              || rawHasPerm('subscriptions.renew')
+              || rawHasPerm('subscriptions.freeze')
+              || rawHasPerm('subscriptions.cancel')
+              || rawHasPerm('payments.record')
+              || rawHasPerm('payments.void')
+              || rawHasPerm('attendance.manual')
+            )
             && isAdminOrUnchangedUserUid()
+            && (incoming().active == existing().active || rawHasPerm('members.archive'))
+            && (incoming().get('archived', false) == existing().get('archived', false) || rawHasPerm('members.archive'))
+            && (
+              (
+                incoming().get('anonymized', false) == existing().get('anonymized', false)
+                && incoming().get('anonymizedAt', null) == existing().get('anonymizedAt', null)
+                && incoming().get('anonymizedBy', '') == existing().get('anonymizedBy', '')
+              )
+              || rawIsSuperAdmin()
+            )
             && isChangedOnly([
               'userUid', 'fullName', 'fullNameLower', 'phone', 'username', 'photoUrl',
               'birthDate', 'gender', 'goal', 'goalWeightKg', 'emergencyContactName', 'emergencyContactPhone',
               'healthNotes', 'coachNotes', 'startDate', 'assignedCoachId', 'assignedCoachName',
               'sportIds', 'activeSubscriptionId', 'subscriptionStatus', 'subscriptionEndDate',
               'remainingSessions', 'totalDebtEgp', 'attendanceCount', 'lastAttendanceAt',
-              'latestWeightKg', 'latestHeightCm', 'latestBodyFatPct', 'active', 'updatedAt'
+              'latestWeightKg', 'latestHeightCm', 'latestBodyFatPct', 'active',
+              'archived', 'archivedAt', 'archivedBy', 'archiveReason',
+              'anonymized', 'anonymizedAt', 'anonymizedBy', 'updatedAt'
             ])
           )
           ||
@@ -2330,7 +2731,7 @@ service cloud.firestore {
           (
             rawRole() == 'coach'
             && existing().assignedCoachId == callerCoachId()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'coachNotes', 'goalWeightKg', 'latestWeightKg', 'latestHeightCm', 'latestBodyFatPct', 'updatedAt'
             ])
           )
@@ -2338,7 +2739,7 @@ service cloud.firestore {
           // Tier 3: Trainee can update own photoUrl, fitness goal, and own body measurement snapshot
           (
             callerMemberId() == memberId
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'photoUrl', 'goal', 'goalWeightKg', 'latestWeightKg', 'latestHeightCm', 'latestBodyFatPct', 'updatedAt'
             ])
           )
@@ -2363,12 +2764,14 @@ service cloud.firestore {
                 && incoming().remainingSessions == existing().remainingSessions
               )
             )
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'attendanceCount', 'lastAttendanceAt', 'remainingSessions', 'subscriptionStatus', 'updatedAt'
             ])
           )
         );
-      allow delete: if false;
+      allow delete: if isSuperAdmin()
+        && isValidId(memberId)
+        && existing().get('archived', false) == true;
 
       // Subcollection: Body Measurements History (Master Gate verifies parent member)
       match /measurements/{measurementId} {
@@ -2376,7 +2779,7 @@ service cloud.firestore {
           && isValidId(measurementId)
           && isActiveUser()
           && (
-            rawIsAdminOrStaff()
+            rawHasPerm('members.view')
             || callerMemberId() == memberId
             || (
               rawRole() == 'coach'
@@ -2387,7 +2790,7 @@ service cloud.firestore {
         allow list: if isValidId(memberId)
           && isActiveUser()
           && (
-            rawIsAdminOrStaff()
+            rawHasPerm('members.view')
             || (callerMemberId() == memberId && resource.data.memberId == memberId)
             || (
               rawRole() == 'coach'
@@ -2402,7 +2805,7 @@ service cloud.firestore {
           && isValidMeasurement(incoming(), memberId, measurementId)
           && exists(/databases/$(database)/documents/members/$(memberId))
           && (
-            rawIsAdminOrStaff()
+            rawHasPerm('members.edit')
             || (
               rawRole() == 'coach'
               && get(/databases/$(database)/documents/members/$(memberId)).data.assignedCoachId == callerCoachId()
@@ -2429,22 +2832,15 @@ service cloud.firestore {
 
     // 4. Subscriptions (Admin/Staff manage; Coach reads assigned trainees; Trainee reads own)
     match /subscriptions/{subscriptionId} {
-      allow get: if isValidId(subscriptionId)
-        && isActiveUser()
+      allow read: if isActiveUser()
         && (
-          rawIsAdminOrStaff()
-          || (rawRole() == 'coach' && existing().assignedCoachId == callerCoachId())
-          || existing().memberId == callerMemberId()
-        );
-      allow list: if isActiveUser()
-        && (
-          rawIsAdminOrStaff()
+          rawHasPerm('subscriptions.view')
           || (rawRole() == 'coach' && resource.data.assignedCoachId == callerCoachId())
           || resource.data.memberId == callerMemberId()
         );
       allow create: if isValidId(subscriptionId)
         && isValidSubscription(incoming(), subscriptionId)
-        && isAdminOrStaff()
+        && canCreateSub()
         && exists(/databases/$(database)/documents/members/$(incoming().memberId))
         && exists(/databases/$(database)/documents/plans/$(incoming().planId))
         && (
@@ -2467,8 +2863,17 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            rawIsAdminOrStaff()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            (
+              rawHasPerm('subscriptions.renew')
+              || rawHasPerm('subscriptions.freeze')
+              || rawHasPerm('subscriptions.cancel')
+              || rawHasPerm('payments.record')
+              || rawHasPerm('payments.void')
+              || rawHasPerm('attendance.manual')
+            )
+            && (incoming().status != 'cancelled' || rawHasPerm('subscriptions.cancel'))
+            && (incoming().status != 'frozen' || existing().status == 'frozen' || rawHasPerm('subscriptions.freeze'))
+            && isChangedOnly([
               'endDate', 'usedSessions', 'paidAmountEgp', 'remainingAmountEgp',
               'usedFreezeDays', 'frozenAt', 'status', 'cancelReason', 'notes', 'updatedAt'
             ])
@@ -2485,7 +2890,7 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/attendance/$(getAfter(/databases/$(database)/documents/openVisits/$(callerMemberId())).data.activeAttendanceId)).data.sessionDeducted == true
             && incoming().usedSessions == existing().usedSessions + 1
             && incoming().usedSessions <= existing().totalSessions
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'usedSessions', 'status', 'updatedAt'
             ])
           )
@@ -2493,19 +2898,16 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 5. Append-Only Payments Ledger (Admin-Only Void, Never Edit Amount/Method, Never Delete)
+    // 5. Append-Only Payments Ledger (payments.void ONLY for reversals/voids; Never Delete)
     match /payments/{paymentId} {
-      allow get: if isValidId(paymentId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || existing().memberId == callerMemberId());
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || resource.data.memberId == callerMemberId());
+      allow read: if isActiveUser()
+        && (rawHasPerm('payments.view') || resource.data.memberId == callerMemberId());
       allow create: if isValidId(paymentId)
         && isActiveUser()
         && isValidPayment(incoming(), paymentId)
         && (
-          (rawIsAdminOrStaff() && (!('kind' in incoming()) || incoming().kind != 'reversal'))
-          || (rawIsAdmin() && ('kind' in incoming()) && incoming().kind == 'reversal')
+          (rawHasPerm('payments.record') && (!('kind' in incoming()) || incoming().kind != 'reversal'))
+          || (rawHasPerm('payments.void') && ('kind' in incoming()) && incoming().kind == 'reversal')
         )
         && (
           incoming().memberId == ''
@@ -2517,27 +2919,27 @@ service cloud.firestore {
         && incoming().voidedBy == ''
         && incoming().createdAt == request.time
         && incoming().createdBy == request.auth.uid;
-      // Strict Admin-Only Void Transition OR Shift Closing Lock (Staff CANNOT void!)
+      // Strict payments.void Transition OR Shift Closing Lock (staff without payments.void CANNOT void!)
       allow update: if isValidId(paymentId)
         && isActiveUser()
         && isValidPayment(incoming(), paymentId)
         && (
           (
-            rawIsAdmin()
+            rawHasPerm('payments.void')
             && existing().status == 'completed'
             && incoming().status == 'voided'
             && isValidString(incoming().voidReason, 3, 300)
             && incoming().voidedAt == request.time
             && incoming().voidedBy == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'status', 'voidReason', 'voidedAt', 'voidedBy', 'reversalPaymentId'
             ])
           )
           || (
-            rawIsAdminOrStaff()
+            rawHasPerm('payments.record')
             && (!('lockedByClosingId' in existing()) || existing().lockedByClosingId == '')
             && ('lockedByClosingId' in incoming()) && isValidId(incoming().lockedByClosingId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['lockedByClosingId'])
+            && isChangedOnly(['lockedByClosingId'])
           )
         );
       allow delete: if false;
@@ -2545,20 +2947,17 @@ service cloud.firestore {
 
     // 6a. Operational Coach Profiles (NO salary data)
     match /coaches/{coachId} {
-      allow get: if isValidId(coachId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || rawRole() == 'coach' || existing().active == true);
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || rawRole() == 'coach' || resource.data.active == true);
+      allow read: if isActiveUser()
+        && (rawHasPerm('users.manage') || rawHasPerm('sports.manage') || rawHasPerm('members.view') || rawRole() == 'coach' || resource.data.active == true);
       allow create: if isValidId(coachId)
         && isValidCoachProfile(incoming(), coachId)
-        && isAdminOrStaff()
+        && isActiveUser() && (rawHasPerm('users.manage') || rawHasPerm('sports.manage'))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().createdBy == request.auth.uid;
       allow update: if isValidId(coachId)
         && isValidCoachProfile(incoming(), coachId)
-        && isAdminOrStaff()
+        && isActiveUser() && (rawHasPerm('users.manage') || rawHasPerm('sports.manage'))
         && incoming().updatedAt == request.time
         && isAdminOrUnchangedUserUid()
         && isChangedOnly([
@@ -2568,10 +2967,9 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 6b. Coach Salaries & Commissions (STRICTLY ADMIN-ONLY — Staff & Coach DENIED)
+    // 6b. Coach Salaries & Commissions (payroll.view reads; Admin writes)
     match /coachCompensation/{coachId} {
-      allow get: if isValidId(coachId) && isAdmin();
-      allow list: if isAdmin();
+      allow read: if hasPerm('payroll.view');
       allow create, update: if isValidId(coachId)
         && isValidCoachCompensation(incoming(), coachId)
         && isAdmin();
@@ -2580,14 +2978,11 @@ service cloud.firestore {
 
     // 7. Weekly Schedule Classes
     match /classes/{classId} {
-      allow get: if isValidId(classId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || rawRole() == 'coach' || existing().active == true);
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || rawRole() == 'coach' || resource.data.active == true);
+      allow read: if isActiveUser()
+        && (rawHasPerm('schedule.manage') || rawRole() == 'coach' || resource.data.active == true);
       allow create: if isValidId(classId)
         && isValidGymClass(incoming(), classId)
-        && isAdminOrStaff()
+        && hasPerm('schedule.manage')
         && exists(/databases/$(database)/documents/sports/$(incoming().sportId))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -2598,11 +2993,12 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            rawIsAdminOrStaff()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            rawHasPerm('schedule.manage')
+            && isChangedOnly([
               'title', 'sportId', 'sportName', 'sportColor', 'coachId', 'coachName',
               'room', 'dayOfWeek', 'startTime', 'endTime', 'startMinutes', 'endMinutes',
               'capacity', 'bookedCount', 'waitlistCount', 'recurringWeekly', 'active',
+              'archived', 'archivedAt', 'archivedBy', 'archiveReason',
               'notes', 'updatedAt'
             ])
           )
@@ -2610,7 +3006,7 @@ service cloud.firestore {
           // Tier 2: Active trainee updating booked/waitlist counters atomically with booking write
           (
             existing().active == true
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'bookedCount', 'waitlistCount', 'updatedAt'
             ])
             && incoming().bookedCount >= existing().bookedCount - 1
@@ -2619,21 +3015,17 @@ service cloud.firestore {
             && incoming().waitlistCount <= existing().waitlistCount + 1
           )
         );
-      allow delete: if false;
+      allow delete: if isSuperAdmin()
+        && isValidId(classId)
+        && (existing().get('archived', false) == true || existing().active == false);
     }
 
     // 8. Class Bookings & Waitlist
     match /bookings/{bookingId} {
-      allow get: if isValidId(bookingId)
-        && isActiveUser()
+      allow read: if isActiveUser()
         && (
-          rawIsAdminOrStaff()
-          || (rawRole() == 'coach' && existing().coachId == callerCoachId())
-          || existing().memberId == callerMemberId()
-        );
-      allow list: if isActiveUser()
-        && (
-          rawIsAdminOrStaff()
+          rawHasPerm('schedule.manage')
+          || rawHasPerm('attendance.manual')
           || (rawRole() == 'coach' && resource.data.coachId == callerCoachId())
           || resource.data.memberId == callerMemberId()
         );
@@ -2645,7 +3037,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().createdBy == request.auth.uid
         && (
-          rawIsAdminOrStaff()
+          rawHasPerm('schedule.manage')
           || (
             incoming().memberId == callerMemberId()
             && incoming().status in ['booked', 'waitlisted']
@@ -2657,8 +3049,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            rawIsAdminOrStaff()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            (rawHasPerm('schedule.manage') || rawHasPerm('attendance.manual'))
+            && isChangedOnly([
               'status', 'waitlistPosition', 'cancelReason', 'updatedAt'
             ])
           )
@@ -2667,7 +3059,7 @@ service cloud.firestore {
             existing().memberId == callerMemberId()
             && existing().status in ['booked', 'waitlisted']
             && incoming().status == 'cancelled'
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'status', 'cancelReason', 'updatedAt'
             ])
           )
@@ -2677,7 +3069,7 @@ service cloud.firestore {
             && existing().coachId == callerCoachId()
             && existing().status == 'booked'
             && incoming().status in ['attended', 'no_show']
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'status', 'updatedAt'
             ])
           )
@@ -2689,7 +3081,7 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/openVisits/$(callerMemberId()))
             && getAfter(/databases/$(database)/documents/openVisits/$(callerMemberId())).data.updatedAt == request.time
             && getAfter(/databases/$(database)/documents/openVisits/$(callerMemberId())).data.status == 'open'
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'status', 'updatedAt'
             ])
           )
@@ -2697,41 +3089,37 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 9a. Pre-Aggregated Operational Rollups (Admin & Staff read/write — no profit/salary fields)
+    // 9a. Pre-Aggregated Operational Rollups (no profit/salary fields)
     match /reportsDaily/{dateKey} {
-      allow get: if isValidDateStr(dateKey) && isAdminOrStaff();
-      allow list: if isAdminOrStaff();
+      allow read: if canReadOpsRollup();
       allow create, update: if isValidDateStr(dateKey)
         && isValidOperationalRollup(incoming(), dateKey)
-        && isAdminOrStaff();
+        && canWriteOpsRollup();
       allow delete: if false;
     }
 
     match /reportsMonthly/{monthKey} {
-      allow get: if monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$') && isAdminOrStaff();
-      allow list: if isAdminOrStaff();
+      allow read: if canReadOpsRollup();
       allow create, update: if monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$')
         && isValidOperationalRollup(incoming(), monthKey)
-        && isAdminOrStaff();
+        && canWriteOpsRollup();
       allow delete: if false;
     }
 
-    // 9b. Pre-Aggregated Financial/Profit Rollups (STRICTLY ADMIN-ONLY READ — Staff DENIED)
+    // 9b. Pre-Aggregated Financial/Profit Rollups (READ ONLY with reports.financial)
     match /financeDaily/{dateKey} {
-      allow get: if isValidDateStr(dateKey) && isAdmin();
-      allow list: if isAdmin();
+      allow read: if hasPerm('reports.financial');
       allow create, update: if isValidDateStr(dateKey)
         && isValidFinancialRollup(incoming(), dateKey)
-        && isAdminOrStaff();
+        && canWriteFinanceRollup();
       allow delete: if false;
     }
 
     match /financeMonthly/{monthKey} {
-      allow get: if monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$') && isAdmin();
-      allow list: if isAdmin();
+      allow read: if hasPerm('reports.financial');
       allow create, update: if monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$')
         && isValidFinancialRollup(incoming(), monthKey)
-        && isAdminOrStaff();
+        && canWriteFinanceRollup();
       allow delete: if false;
     }
 
@@ -2739,13 +3127,12 @@ service cloud.firestore {
     // Phase 3 Full Finance Collections
     // =========================================================================
 
-    // 10. Append-Only Non-Subscription Other Income Ledger (Admin-Only Void, Never Delete)
+    // 10. Append-Only Non-Subscription Other Income Ledger (payments.void ONLY to void; Never Delete)
     match /otherIncome/{incomeId} {
-      allow get: if isValidId(incomeId) && isActiveUser() && (rawIsAdmin() || (rawRole() == 'staff' && existing().createdBy == request.auth.uid));
-      allow list: if isActiveUser() && (rawIsAdmin() || (rawRole() == 'staff' && resource.data.createdBy == request.auth.uid));
+      allow read: if isActiveUser() && (rawHasPerm('payments.view') || (rawRole() == 'staff' && resource.data.createdBy == request.auth.uid));
       allow create: if isValidId(incomeId)
         && isValidOtherIncome(incoming(), incomeId)
-        && isAdminOrStaff()
+        && hasPerm('payments.record')
         && incoming().status == 'completed'
         && incoming().voidReason == ''
         && incoming().voidedAt == null
@@ -2754,24 +3141,21 @@ service cloud.firestore {
         && incoming().createdBy == request.auth.uid;
       allow update: if isValidId(incomeId)
         && isValidOtherIncome(incoming(), incomeId)
-        && isAdmin()
+        && hasPerm('payments.void')
         && existing().status == 'completed'
         && incoming().status == 'voided'
         && isValidString(incoming().voidReason, 3, 300)
         && incoming().voidedAt == request.time
         && incoming().voidedBy == request.auth.uid
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'status', 'voidReason', 'voidedAt', 'voidedBy'
         ]);
       allow delete: if false;
     }
 
-    // 11. Append-Only Gym Expenses Ledger (Admin full; Staff adds within limit or pending & reads own ONLY; Admin-Only Approve/Void)
+    // 11. Append-Only Gym Expenses Ledger (expenses.record adds within limit or pending; expenses.approve approves/voids; Never Delete)
     match /expenses/{expenseId} {
-      allow get: if isValidId(expenseId)
-        && isActiveUser()
-        && (rawIsAdmin() || (rawRole() == 'staff' && existing().createdBy == request.auth.uid));
-      allow list: if isActiveUser() && (rawIsAdmin() || (rawRole() == 'staff' && resource.data.createdBy == request.auth.uid));
+      allow read: if isActiveUser() && (rawHasPerm('expenses.view') || (rawRole() == 'staff' && resource.data.createdBy == request.auth.uid));
       allow create: if isValidId(expenseId)
         && isActiveUser()
         && isValidExpense(incoming(), expenseId)
@@ -2781,9 +3165,9 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().createdBy == request.auth.uid
         && (
-          (rawIsAdmin() && incoming().status in ['completed', 'pending'])
+          (rawHasPerm('expenses.approve') && incoming().status in ['completed', 'pending'])
           || (
-            rawRole() == 'staff'
+            rawHasPerm('expenses.record')
             && (
               (incoming().status == 'completed' && incoming().amountEgp <= getStaffExpenseLimit())
               || (incoming().status == 'pending' && incoming().amountEgp > getStaffExpenseLimit())
@@ -2795,42 +3179,39 @@ service cloud.firestore {
         && isValidExpense(incoming(), expenseId)
         && (
           (
-            rawIsAdmin()
+            rawHasPerm('expenses.approve')
             && existing().status in ['completed', 'pending']
             && incoming().status == 'voided'
             && isValidString(incoming().voidReason, 3, 300)
             && incoming().voidedAt == request.time
             && incoming().voidedBy == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'status', 'voidReason', 'voidedAt', 'voidedBy'
             ])
           )
           || (
-            rawIsAdmin()
+            rawHasPerm('expenses.approve')
             && existing().status == 'pending'
             && incoming().status == 'completed'
             && incoming().approvedAt == request.time
             && incoming().approvedBy == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'status', 'approvedAt', 'approvedBy'
             ])
           )
           || (
-            rawIsAdminOrStaff()
+            rawHasPerm('payments.record')
             && (!('lockedByClosingId' in existing()) || existing().lockedByClosingId == '')
             && ('lockedByClosingId' in incoming()) && isValidId(incoming().lockedByClosingId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['lockedByClosingId'])
+            && isChangedOnly(['lockedByClosingId'])
           )
         );
       allow delete: if false;
     }
 
-    // 12. Append-Only Coach Salary & Commission Payouts (Admin full; Coach reads own ONLY; Staff DENIED)
+    // 12. Append-Only Coach Salary & Commission Payouts (payroll.view reads; Admin writes; Coach reads own ONLY)
     match /coachPayouts/{payoutId} {
-      allow get: if isValidId(payoutId)
-        && isActiveUser()
-        && (rawIsAdmin() || (rawRole() == 'coach' && existing().coachId == callerCoachId()));
-      allow list: if isActiveUser() && (rawIsAdmin() || (rawRole() == 'coach' && resource.data.coachId == callerCoachId()));
+      allow read: if isActiveUser() && (rawHasPerm('payroll.view') || (rawRole() == 'coach' && resource.data.coachId == callerCoachId()));
       allow create: if isValidId(payoutId)
         && isValidCoachPayout(incoming(), payoutId)
         && isAdmin()
@@ -2849,21 +3230,18 @@ service cloud.firestore {
         && isValidString(incoming().voidReason, 3, 300)
         && incoming().voidedAt == request.time
         && incoming().voidedBy == request.auth.uid
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'status', 'voidReason', 'voidedAt', 'voidedBy'
         ]);
       allow delete: if false;
     }
 
-    // 13. Daily Cash Drawer Closings (Admin sees all; Staff sees/creates own ONLY; Admin-Only Void; Never Delete)
+    // 13. Daily Cash Drawer Closings (payments.view reads all; payments.record creates; payments.void voids; Never Delete)
     match /cashClosings/{closingId} {
-      allow get: if isValidId(closingId)
-        && isActiveUser()
-        && (rawIsAdmin() || (rawRole() == 'staff' && existing().closedBy == request.auth.uid));
-      allow list: if isActiveUser() && (rawIsAdmin() || (rawRole() == 'staff' && resource.data.closedBy == request.auth.uid));
+      allow read: if isActiveUser() && (rawHasPerm('payments.view') || (rawRole() == 'staff' && resource.data.closedBy == request.auth.uid));
       allow create: if isValidId(closingId)
         && isValidCashClosing(incoming(), closingId)
-        && isAdminOrStaff()
+        && hasPerm('payments.record')
         && incoming().status == 'closed'
         && incoming().voidReason == ''
         && incoming().voidedAt == null
@@ -2872,13 +3250,13 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if isValidId(closingId)
         && isValidCashClosing(incoming(), closingId)
-        && isAdmin()
+        && hasPerm('payments.void')
         && existing().status == 'closed'
         && incoming().status == 'voided'
         && isValidString(incoming().voidReason, 3, 300)
         && incoming().voidedAt == request.time
         && incoming().voidedBy == request.auth.uid
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'status', 'voidReason', 'voidedAt', 'voidedBy'
         ]);
       allow delete: if false;
@@ -2888,21 +3266,34 @@ service cloud.firestore {
     // Phase 4 Attendance, Rotating Reception QR & Trainee Portal Collections
     // =========================================================================
 
-    // 14. Rotating Reception Kiosk Code (Admin & Staff read/write ONLY; trainees & coaches NEVER read directly!)
+    // 14. Rotating Reception Kiosk Code (attendance.kiosk ONLY; trainees & coaches without kiosk NEVER read directly!)
     match /attendanceCodes/{docId} {
-      allow get: if docId == 'current' && isAdminOrStaff();
+      allow get: if docId == 'current' && hasPerm('attendance.kiosk');
       allow list: if false;
       allow create, update: if docId == 'current'
-        && isAdminOrStaff()
+        && hasPerm('attendance.kiosk')
         && isValidAttendanceCode(incoming());
       allow delete: if false;
     }
 
     match /receptionQr/current {
-      allow get: if isAdminOrStaff();
+      allow get: if hasPerm('attendance.kiosk');
       allow list: if false;
-      allow create, update: if isAdminOrStaff()
+      allow create, update: if hasPerm('attendance.kiosk')
         && isValidReceptionQr(incoming());
+      allow delete: if false;
+    }
+
+    // Zero-secret kiosk active/expiry metadata (NO code/pinCode) so trainees get a friendly
+    // "expired kiosk code" pre-flight message before submitting a check-in batch.
+    match /summary/kioskStatus {
+      allow get: if isActiveUser();
+      allow list: if false;
+      allow create, update: if hasPerm('attendance.kiosk')
+        && hasExactKeys(incoming(), ['active', 'expiresAt', 'updatedAt'])
+        && incoming().active is bool
+        && incoming().expiresAt is timestamp
+        && incoming().updatedAt == request.time;
       allow delete: if false;
     }
 
@@ -2911,7 +3302,9 @@ service cloud.firestore {
       allow get: if isValidId(memberId)
         && isActiveUser()
         && (
-          rawIsAdminOrStaff()
+          rawHasPerm('attendance.manual')
+          || rawHasPerm('attendance.kiosk')
+          || rawHasPerm('attendance.corrections')
           || memberId == callerMemberId()
           || memberId == request.auth.uid
           || (
@@ -2920,7 +3313,7 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/members/$(memberId)).data.assignedCoachId == callerCoachId()
           )
         );
-      allow list: if isAdminOrStaff();
+      allow list: if isActiveUser() && (rawHasPerm('attendance.manual') || rawHasPerm('attendance.kiosk') || rawHasPerm('attendance.corrections'));
       allow create: if isValidId(memberId)
         && isActiveUser()
         && isValidOpenVisit(incoming(), memberId)
@@ -2932,7 +3325,7 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/attendance/$(incoming().activeAttendanceId))
         && getAfter(/databases/$(database)/documents/attendance/$(incoming().activeAttendanceId)).data.memberId == memberId
         && (
-          rawIsAdminOrStaff()
+          rawHasPerm('attendance.manual')
           || canWriteSelfOpenVisit(memberId, incoming().lastQrCode)
         );
       allow update: if isValidId(memberId)
@@ -2950,7 +3343,7 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/attendance/$(incoming().activeAttendanceId))
             && getAfter(/databases/$(database)/documents/attendance/$(incoming().activeAttendanceId)).data.memberId == memberId
             && (
-              rawIsAdminOrStaff()
+              rawHasPerm('attendance.manual')
               || canWriteSelfOpenVisit(memberId, incoming().lastQrCode)
             )
           )
@@ -2964,7 +3357,8 @@ service cloud.firestore {
             && incoming().checkedInAt == existing().checkedInAt
             && incoming().checkOutAt == request.time
             && (
-              rawIsAdminOrStaff()
+              rawHasPerm('attendance.manual')
+              || rawHasPerm('attendance.corrections')
               || (
                 (memberId == callerMemberId() || memberId == request.auth.uid)
                 && incoming().status == 'closed'
@@ -2978,17 +3372,12 @@ service cloud.firestore {
 
     // 15. Append-Only Attendance Ledger (deterministic IDs, single open visit, -1 session delta, Void & Check-Out Only)
     match /attendance/{attendanceId} {
-      allow get: if isValidId(attendanceId)
-        && isActiveUser()
+      allow read: if isActiveUser()
         && (
-          rawIsAdminOrStaff()
-          || (rawRole() == 'coach' && existing().assignedCoachId == callerCoachId())
-          || existing().memberId == callerMemberId()
-          || existing().memberId == request.auth.uid
-        );
-      allow list: if isActiveUser()
-        && (
-          rawIsAdminOrStaff()
+          rawHasPerm('attendance.manual')
+          || rawHasPerm('attendance.kiosk')
+          || rawHasPerm('attendance.corrections')
+          || rawHasPerm('reports.operational')
           || (rawRole() == 'coach' && resource.data.assignedCoachId == callerCoachId())
           || resource.data.memberId == callerMemberId()
           || resource.data.memberId == request.auth.uid
@@ -3009,9 +3398,9 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/openVisits/$(incoming().memberId)).data.activeAttendanceId == attendanceId
         && getAfter(/databases/$(database)/documents/openVisits/$(incoming().memberId)).data.status == 'open'
         && (
-          // Admin & Staff check-in (Trainee OR Coach/Staff shift via manual, personal_qr, or offline-queued reception desk)
+          // Reception/authorized check-in (attendance.manual)
           (
-            rawIsAdminOrStaff()
+            rawHasPerm('attendance.manual')
             && (
               (
                 (!('subjectRole' in incoming()) || incoming().subjectRole == 'trainee')
@@ -3081,15 +3470,15 @@ service cloud.firestore {
         && isActiveUser()
         && isValidAttendance(incoming(), attendanceId)
         && (
-          // Case A: Admin & Staff void an existing valid record
+          // Case A: attendance.corrections void an existing valid record
           (
-            rawIsAdminOrStaff()
+            rawHasPerm('attendance.corrections')
             && existing().status == 'valid'
             && incoming().status == 'voided'
             && isValidString(incoming().voidReason, 3, 300)
             && incoming().voidedAt == request.time
             && incoming().voidedBy == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'status', 'voidReason', 'voidedAt', 'voidedBy'
             ])
           )
@@ -3102,12 +3491,13 @@ service cloud.firestore {
             && incoming().visitStatus in ['closed', 'auto_closed']
             && incoming().checkOutAt == request.time
             && isValidDateStr(incoming().checkOutDate)
-            && incoming().diff(existing()).affectedKeys().hasOnly([
+            && isChangedOnly([
               'visitStatus', 'checkOutAt', 'checkOutDate',
               'checkOutMethod', 'checkOutBy', 'checkOutByName'
             ])
             && (
-              rawIsAdminOrStaff()
+              rawHasPerm('attendance.manual')
+              || rawHasPerm('attendance.corrections')
               || (
                 (existing().memberId == callerMemberId() || existing().memberId == request.auth.uid)
                 && incoming().visitStatus == 'closed'
@@ -3122,33 +3512,28 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 15b. Daily & Monthly Attendance Summaries (Admin/Staff read; atomically updated in check-in/out batches)
+    // 15b. Daily & Monthly Attendance Summaries (atomically updated in check-in/out batches)
     match /attendanceDaily/{dateKey} {
-      allow get: if isValidDateStr(dateKey) && isAdminOrStaff();
-      allow list: if isAdminOrStaff();
+      allow read: if canReadAttendanceRollup();
       allow create, update: if isValidDateStr(dateKey)
-        && isActiveUser()
         && isValidAttendanceSummaryRollup(incoming(), dateKey)
-        && (rawIsAdminOrStaff() || touchedOwnOpenVisit());
+        && canWriteAttendanceRollup();
       allow delete: if false;
     }
 
     match /attendanceMonthly/{monthKey} {
-      allow get: if monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$') && isAdminOrStaff();
-      allow list: if isAdminOrStaff();
+      allow read: if canReadAttendanceRollup();
       allow create, update: if monthKey is string && monthKey.matches('^[0-9]{4}-[0-9]{2}$')
-        && isActiveUser()
         && isValidAttendanceSummaryRollup(incoming(), monthKey)
-        && (rawIsAdminOrStaff() || touchedOwnOpenVisit());
+        && canWriteAttendanceRollup();
       allow delete: if false;
     }
 
     // 15c. Immutable Append-Only Attendance Correction Records (Never edit/delete originals or corrections)
     match /attendanceCorrections/{correctionId} {
-      allow get: if isValidId(correctionId) && isAdminOrStaff();
-      allow list: if isAdminOrStaff();
+      allow read: if hasPerm('attendance.corrections');
       allow create: if isValidId(correctionId)
-        && isAdminOrStaff()
+        && hasPerm('attendance.corrections')
         && isValidAttendanceCorrection(incoming(), correctionId)
         && exists(/databases/$(database)/documents/attendance/$(incoming().attendanceId));
       allow update, delete: if false;
@@ -3156,16 +3541,9 @@ service cloud.firestore {
 
     // 16. Coach Workout Plans & Instructions (Admin & Assigned Coach write; Trainee reads own)
     match /workoutPlans/{planId} {
-      allow get: if isValidId(planId)
-        && isActiveUser()
+      allow read: if isActiveUser()
         && (
-          rawIsAdminOrStaff()
-          || (rawRole() == 'coach' && existing().coachId == callerCoachId())
-          || existing().memberId == callerMemberId()
-        );
-      allow list: if isActiveUser()
-        && (
-          rawIsAdminOrStaff()
+          rawHasPerm('members.view')
           || (rawRole() == 'coach' && resource.data.coachId == callerCoachId())
           || resource.data.memberId == callerMemberId()
         );
@@ -3196,7 +3574,7 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/members/$(existing().memberId)).data.assignedCoachId == callerCoachId()
           )
         )
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'title', 'goal', 'scheduleSummary', 'instructions', 'dietNotes', 'exercises', 'active', 'updatedAt'
         ]);
       allow delete: if false;
@@ -3204,20 +3582,9 @@ service cloud.firestore {
 
     // 16b. Daily Workout Exercise Completions (Trainee toggles own checkmarks per day; Coach/Admin read)
     match /workoutCompletions/{completionId} {
-      allow get: if isValidId(completionId)
-        && isActiveUser()
+      allow read: if isActiveUser()
         && (
-          rawIsAdminOrStaff()
-          || existing().memberId == callerMemberId()
-          || (
-            rawRole() == 'coach'
-            && exists(/databases/$(database)/documents/members/$(existing().memberId))
-            && get(/databases/$(database)/documents/members/$(existing().memberId)).data.assignedCoachId == callerCoachId()
-          )
-        );
-      allow list: if isActiveUser()
-        && (
-          rawIsAdminOrStaff()
+          rawHasPerm('members.view')
           || resource.data.memberId == callerMemberId()
           || (
             rawRole() == 'coach'
@@ -3247,29 +3614,28 @@ service cloud.firestore {
 
     // 17. Exercise Library with Video Links (Admin & Coach manage; all active users read active items)
     match /exercises/{exerciseId} {
-      allow get: if isValidId(exerciseId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || rawRole() == 'coach' || existing().active == true);
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || rawRole() == 'coach' || resource.data.active == true);
+      allow read: if isActiveUser()
+        && (rawHasPerm('sports.manage') || rawHasPerm('schedule.manage') || rawRole() == 'coach' || resource.data.active == true);
       allow create: if isValidId(exerciseId)
         && isActiveUser()
         && isValidExercise(incoming(), exerciseId)
-        && (rawIsAdmin() || rawRole() == 'coach')
+        && (rawIsAdmin() || rawRole() == 'coach' || rawHasPerm('sports.manage'))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().createdBy == request.auth.uid;
       allow update: if isValidId(exerciseId)
         && isActiveUser()
         && isValidExercise(incoming(), exerciseId)
-        && (rawIsAdmin() || rawRole() == 'coach')
+        && (rawIsAdmin() || rawRole() == 'coach' || rawHasPerm('sports.manage'))
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'title', 'titleLower', 'muscleGroup', 'sportId', 'sportName',
           'difficulty', 'equipment', 'setsReps', 'videoUrl', 'thumbnailUrl',
-          'instructions', 'tips', 'active', 'updatedAt'
+          'instructions', 'tips', 'active', 'archived', 'archivedAt', 'archivedBy', 'archiveReason', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isSuperAdmin()
+        && isValidId(exerciseId)
+        && (existing().get('archived', false) == true || existing().active == false);
     }
 
     // 18. Opt-In Monthly Leaderboard & Streaks (PII-isolated; only optedIn == true visible to peers; anti-score-forgery)
@@ -3277,14 +3643,18 @@ service cloud.firestore {
       allow get: if isValidId(memberId)
         && isActiveUser()
         && (
-          rawIsAdminOrStaff()
+          rawHasPerm('points.adjust')
+          || rawHasPerm('reports.operational')
+          || rawHasPerm('attendance.manual')
           || rawRole() == 'coach'
           || existing().optedIn == true
           || memberId == callerMemberId()
         );
       allow list: if isActiveUser()
         && (
-          rawIsAdminOrStaff()
+          rawHasPerm('points.adjust')
+          || rawHasPerm('reports.operational')
+          || rawHasPerm('attendance.manual')
           || rawRole() == 'coach'
           || resource.data.optedIn == true
           || resource.data.memberId == callerMemberId()
@@ -3293,7 +3663,9 @@ service cloud.firestore {
         && isActiveUser()
         && isValidLeaderboardEntry(incoming(), memberId)
         && (
-          rawIsAdminOrStaff()
+          rawHasPerm('points.adjust')
+          || rawHasPerm('attendance.manual')
+          || rawHasPerm('reports.operational')
           || (
             memberId == callerMemberId()
             && (
@@ -3325,7 +3697,8 @@ service cloud.firestore {
       allow create: if isActiveUser()
         && isValidGymCrowd(incoming())
         && (
-          rawIsAdminOrStaff()
+          rawHasPerm('attendance.kiosk')
+          || rawHasPerm('attendance.manual')
           || (
             incoming().capacity == 60
             && incoming().todayTotalCheckIns <= 1
@@ -3337,7 +3710,8 @@ service cloud.firestore {
       allow update: if isActiveUser()
         && isValidGymCrowd(incoming())
         && (
-          rawIsAdminOrStaff()
+          rawHasPerm('attendance.kiosk')
+          || rawHasPerm('attendance.manual')
           || (
             incoming().capacity == existing().capacity
             && incoming().manualOverrideCount == existing().manualOverrideCount
@@ -3353,54 +3727,50 @@ service cloud.firestore {
     // Installments, Payroll Runs/Items & Advances)
     // =========================================================================
 
-    // 20. Finance Settings (Admin manages; Admin & Staff read limits & receipt prefix)
+    // 20. Finance Settings (settings.manage writes; finance/expenses/payments read limits & receipt prefix)
     match /system/financeSettings {
-      allow get: if isAdminOrStaff();
+      allow get: if canReadFinanceSettings();
       allow list: if false;
-      allow create, update: if isAdmin()
+      allow create, update: if hasPerm('settings.manage')
         && isValidFinanceSettings(incoming());
       allow delete: if false;
     }
 
-    // 21. Managed Income Categories (Admin manages; Active users read active; Archive-only)
+    // 21. Managed Income Categories (settings.manage writes; Active users read active; Archive-only)
     match /incomeCategories/{categoryId} {
-      allow get: if isValidId(categoryId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || existing().active == true);
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || resource.data.active == true);
+      allow read: if isActiveUser()
+        && (rawHasPerm('payments.view') || rawHasPerm('settings.manage') || resource.data.active == true);
       allow create: if isValidId(categoryId)
         && isValidIncomeCategory(incoming(), categoryId)
-        && isAdmin()
+        && hasPerm('settings.manage')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().createdBy == request.auth.uid;
       allow update: if isValidId(categoryId)
         && isValidIncomeCategory(incoming(), categoryId)
-        && isAdmin()
+        && hasPerm('settings.manage')
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'name', 'nameLower', 'code', 'description', 'defaultAmountEgp',
           'active', 'sortOrder', 'updatedAt'
         ]);
       allow delete: if false;
     }
 
-    // 22. Managed Expense Categories + Monthly Recurring Templates (Admin manages; Admin & Staff read)
+    // 22. Managed Expense Categories + Monthly Recurring Templates (settings.manage writes; expenses.view/record read)
     match /expenseCategories/{categoryId} {
-      allow get: if isValidId(categoryId) && isAdminOrStaff();
-      allow list: if isAdminOrStaff();
+      allow read: if isActiveUser() && (rawHasPerm('expenses.view') || rawHasPerm('expenses.record') || rawHasPerm('settings.manage'));
       allow create: if isValidId(categoryId)
         && isValidExpenseCategory(incoming(), categoryId)
-        && isAdmin()
+        && hasPerm('settings.manage')
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().createdBy == request.auth.uid;
       allow update: if isValidId(categoryId)
         && isValidExpenseCategory(incoming(), categoryId)
-        && isAdmin()
+        && hasPerm('settings.manage')
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'name', 'nameLower', 'code', 'description', 'isRecurring',
           'recurringAmountEgp', 'recurringDayOfMonth', 'defaultVendor',
           'active', 'sortOrder', 'updatedAt'
@@ -3410,47 +3780,43 @@ service cloud.firestore {
 
     // 23. Sequential Yearly Receipt Counters (Strict monotonic +1 per transaction; Never delete)
     match /receiptCounters/{yearKey} {
-      allow get: if isAdminOrStaff() && yearKey is string && yearKey.matches('^[0-9]{4}$');
+      allow get: if hasPerm('payments.record') && yearKey is string && yearKey.matches('^[0-9]{4}$');
       allow list: if false;
       allow create: if yearKey is string && yearKey.matches('^[0-9]{4}$')
-        && isAdminOrStaff()
+        && hasPerm('payments.record')
         && isValidReceiptCounter(incoming(), yearKey)
         && incoming().lastNumber == 1;
       allow update: if yearKey is string && yearKey.matches('^[0-9]{4}$')
-        && isAdminOrStaff()
+        && hasPerm('payments.record')
         && isValidReceiptCounter(incoming(), yearKey)
         && incoming().lastNumber == existing().lastNumber + 1;
       allow delete: if false;
     }
 
-    // 24. Subscription Installment Schedules (Admin & Staff manage; Trainee reads own)
+    // 24. Subscription Installment Schedules
     match /installments/{installmentId} {
-      allow get: if isValidId(installmentId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || existing().memberId == callerMemberId());
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || resource.data.memberId == callerMemberId());
+      allow read: if isActiveUser()
+        && (rawHasPerm('subscriptions.view') || rawHasPerm('payments.view') || resource.data.memberId == callerMemberId());
       allow create: if isValidId(installmentId)
         && isValidInstallment(incoming(), installmentId)
-        && isAdminOrStaff()
+        && isActiveUser() && (rawHasPerm('subscriptions.create') || rawHasPerm('subscriptions.renew') || rawHasPerm('payments.record'))
         && exists(/databases/$(database)/documents/subscriptions/$(incoming().subscriptionId))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && incoming().createdBy == request.auth.uid;
       allow update: if isValidId(installmentId)
         && isValidInstallment(incoming(), installmentId)
-        && isAdminOrStaff()
+        && isActiveUser() && (rawHasPerm('subscriptions.create') || rawHasPerm('subscriptions.renew') || rawHasPerm('payments.record'))
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'dueDate', 'amountEgp', 'paidAmountEgp', 'status', 'paymentId', 'notes', 'updatedAt'
         ]);
       allow delete: if false;
     }
 
-    // 25. Monthly Payroll Runs (STRICTLY ADMIN-ONLY)
+    // 25. Monthly Payroll Runs (READ with payroll.view; WRITE strictly Admin-only; Never Delete)
     match /payrollRuns/{runId} {
-      allow get: if isValidMonthKey(runId) && isAdmin();
-      allow list: if isAdmin();
+      allow read: if hasPerm('payroll.view');
       allow create: if isValidMonthKey(runId)
         && isValidPayrollRun(incoming(), runId)
         && isAdmin()
@@ -3461,18 +3827,15 @@ service cloud.firestore {
         && isValidPayrollRun(incoming(), runId)
         && isAdmin()
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'status', 'totalNetEgp', 'totalPaidEgp', 'itemsCount', 'notes', 'updatedAt'
         ]);
       allow delete: if false;
     }
 
-    // 26. Per-Person Payroll Statements (Admin full; Coach reads OWN ONLY; Staff DENIED)
+    // 26. Per-Person Payroll Statements (payroll.view reads all; Coach reads OWN ONLY; Admin writes; Never Delete)
     match /payrollItems/{itemId} {
-      allow get: if isValidId(itemId)
-        && isActiveUser()
-        && (rawIsAdmin() || (rawRole() == 'coach' && existing().employeeUid in [request.auth.uid, callerCoachId()]));
-      allow list: if isActiveUser() && (rawIsAdmin() || (rawRole() == 'coach' && resource.data.employeeUid in [request.auth.uid, callerCoachId()]));
+      allow read: if isActiveUser() && (rawHasPerm('payroll.view') || (rawRole() == 'coach' && resource.data.employeeUid in [request.auth.uid, callerCoachId()]));
       allow create: if isValidId(itemId)
         && isValidPayrollItem(incoming(), itemId)
         && isAdmin()
@@ -3488,7 +3851,7 @@ service cloud.firestore {
           || (existing().status == 'paid' && incoming().status == 'voided')
         )
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'salaryType', 'commissionBasis', 'baseAmountEgp', 'commissionUnits', 'commissionRateEgp', 'commissionTotalEgp',
           'bonusEgp', 'deductionEgp', 'advanceDeductionEgp', 'adjustmentReason',
           'netAmountEgp', 'status', 'paymentMethod', 'paidDate', 'receiptNumber',
@@ -3497,12 +3860,9 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 27. Employee Advances (Admin full; Coach reads OWN ONLY; Staff DENIED)
+    // 27. Employee Advances (payroll.view reads all; Coach reads OWN ONLY; Admin writes; Never Delete)
     match /advances/{advanceId} {
-      allow get: if isValidId(advanceId)
-        && isActiveUser()
-        && (rawIsAdmin() || (rawRole() == 'coach' && existing().employeeUid in [request.auth.uid, callerCoachId()]));
-      allow list: if isActiveUser() && (rawIsAdmin() || (rawRole() == 'coach' && resource.data.employeeUid in [request.auth.uid, callerCoachId()]));
+      allow read: if isActiveUser() && (rawHasPerm('payroll.view') || (rawRole() == 'coach' && resource.data.employeeUid in [request.auth.uid, callerCoachId()]));
       allow create: if isValidId(advanceId)
         && isValidAdvance(incoming(), advanceId)
         && isAdmin()
@@ -3516,18 +3876,15 @@ service cloud.firestore {
         && isAdmin()
         && existing().status != 'voided'
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'remainingEgp', 'monthlyDeductionEgp', 'status', 'voidReason', 'notes', 'updatedAt'
         ]);
       allow delete: if false;
     }
 
-    // 28. Delivered Classes / Sessions Log (Phase 3 manual + Phase 4 Attendance hook; Admin-only Void; Coach reads own)
+    // 28. Delivered Classes / Sessions Log (Admin-only Void; Coach reads own; payroll.view/schedule.manage read all)
     match /deliveredClasses/{entryId} {
-      allow get: if isValidId(entryId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || (rawRole() == 'coach' && existing().coachId == callerCoachId()));
-      allow list: if isActiveUser() && (rawIsAdminOrStaff() || (rawRole() == 'coach' && resource.data.coachId == callerCoachId()));
+      allow read: if isActiveUser() && (rawHasPerm('payroll.view') || rawHasPerm('schedule.manage') || (rawRole() == 'coach' && resource.data.coachId == callerCoachId()));
       allow create: if isValidId(entryId)
         && isActiveUser()
         && isValidDeliveredClass(incoming(), entryId)
@@ -3538,10 +3895,10 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().createdBy == request.auth.uid
         && (
-          // Path A: Attendance-verified held class (Coach checked in on sessionDate + owns class; deterministic ID prevents double credit)
+          // Path A: Attendance-verified held class
           (
             incoming().source == 'attendance'
-            && (rawIsAdminOrStaff() || (rawRole() == 'coach' && incoming().coachId == callerCoachId()))
+            && (rawHasPerm('attendance.manual') || rawHasPerm('schedule.manage') || (rawRole() == 'coach' && incoming().coachId == callerCoachId()))
             && incoming().attendanceId != ''
             && exists(/databases/$(database)/documents/attendance/$(incoming().attendanceId))
             && attMatchesDeliveredClass(get(/databases/$(database)/documents/attendance/$(incoming().attendanceId)).data, incoming())
@@ -3552,9 +3909,9 @@ service cloud.firestore {
             && entryId == incoming().sessionDate + '_' + incoming().classId + '_' + incoming().coachId
           )
           ||
-          // Path B: Admin/Staff manual payroll session adjustment (requires mandatory reason >= 3 chars)
+          // Path B: Manual payroll session adjustment (requires mandatory reason >= 3 chars)
           (
-            rawIsAdminOrStaff()
+            (rawIsAdmin() || rawHasPerm('schedule.manage'))
             && incoming().source == 'manual'
             && isValidString(incoming().notes, 3, 300)
           )
@@ -3567,7 +3924,7 @@ service cloud.firestore {
         && isValidString(incoming().voidReason, 3, 300)
         && incoming().voidedAt == request.time
         && incoming().voidedBy == request.auth.uid
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'status', 'voidReason', 'voidedAt', 'voidedBy'
         ]);
       allow delete: if false;
@@ -3575,11 +3932,8 @@ service cloud.firestore {
 
     // 29. Reusable Coach Workout Plan Templates (Coach owns own; Admin full; Staff read; Archive-only)
     match /planTemplates/{templateId} {
-      allow get: if isValidId(templateId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || (rawRole() == 'coach' && existing().coachId == callerCoachId()));
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || (rawRole() == 'coach' && resource.data.coachId == callerCoachId()));
+      allow read: if isActiveUser()
+        && (rawHasPerm('members.view') || rawHasPerm('schedule.manage') || (rawRole() == 'coach' && resource.data.coachId == callerCoachId()));
       allow create: if isValidId(templateId)
         && isActiveUser()
         && isValidPlanTemplate(incoming(), templateId)
@@ -3593,19 +3947,18 @@ service cloud.firestore {
         && isValidPlanTemplate(incoming(), templateId)
         && incoming().updatedAt == request.time
         && (rawIsAdmin() || (rawRole() == 'coach' && existing().coachId == callerCoachId()))
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'title', 'goal', 'scheduleSummary', 'instructions', 'dietNotes',
-          'exercises', 'usageCount', 'active', 'updatedAt'
+          'exercises', 'usageCount', 'active', 'archived', 'archivedAt', 'archivedBy', 'archiveReason', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isSuperAdmin()
+        && isValidId(templateId)
+        && (existing().get('archived', false) == true || existing().active == false);
     }
 
     // 30. In-App Notifications (Strictly readable ONLY by recipientUid; Assigned Coach can send coach_message)
     match /notifications/{notificationId} {
-      allow get: if isValidId(notificationId)
-        && isActiveUser()
-        && existing().recipientUid == request.auth.uid;
-      allow list: if isActiveUser()
+      allow read: if isActiveUser()
         && resource.data.recipientUid == request.auth.uid;
       allow create: if isValidId(notificationId)
         && isActiveUser()
@@ -3616,7 +3969,18 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          (rawIsAdminOrStaff() && incoming().senderRole == rawRole())
+          (
+            (
+              rawHasPerm('announcements.manage')
+              || rawHasPerm('members.edit')
+              || rawHasPerm('joinRequests.manage')
+              || rawHasPerm('rewards.approve')
+              || rawHasPerm('subscriptions.create')
+              || rawHasPerm('subscriptions.renew')
+              || rawHasPerm('payments.record')
+            )
+            && incoming().senderRole == rawRole()
+          )
           ||
           (
             rawRole() == 'coach'
@@ -3651,7 +4015,7 @@ service cloud.firestore {
         && incoming().isRead == true
         && incoming().readAt == request.time
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'isRead', 'readAt', 'updatedAt'
         ]);
       allow delete: if false;
@@ -3659,34 +4023,32 @@ service cloud.firestore {
 
     // 31. Targeted Gym Announcements (Admin/Staff create/archive; Active users read active announcements)
     match /announcements/{announcementId} {
-      allow get: if isValidId(announcementId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || existing().active == true);
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || resource.data.active == true);
+      allow read: if isActiveUser()
+        && (rawHasPerm('announcements.manage') || resource.data.active == true);
       allow create: if isValidId(announcementId)
-        && isAdminOrStaff()
+        && hasPerm('announcements.manage')
         && isValidAnnouncement(incoming(), announcementId)
         && incoming().active == true
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(announcementId)
-        && isAdminOrStaff()
+        && hasPerm('announcements.manage')
         && isValidAnnouncement(incoming(), announcementId)
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'active', 'expiresAt', 'priority', 'updatedAt'
+        && isChangedOnly([
+          'active', 'archived', 'archivedAt', 'archivedBy', 'archiveReason', 'expiresAt', 'priority', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isSuperAdmin()
+        && isValidId(announcementId)
+        && (existing().get('archived', false) == true || existing().active == false);
     }
 
     // 32. Public "Join the Community" Lead Requests
     //     Unauthenticated create-only (strict whitelist, deterministic hashed phone ID, status=='new', request.time)
     //     Admin & Staff read/update; nobody hard-deletes; Admin soft-archives with mandatory reason.
     match /joinRequests/{requestId} {
-      allow get: if isValidId(requestId) && isAdminOrStaff();
-      allow list: if isAdminOrStaff();
+      allow read: if hasPerm('joinRequests.manage');
       allow create: if isValidId(requestId)
         && isValidJoinRequest(incoming(), requestId)
         && (
@@ -3710,11 +4072,11 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().updatedBy == '';
       allow update: if isValidId(requestId)
-        && isAdminOrStaff()
+        && hasPerm('joinRequests.manage')
         && isValidJoinRequest(incoming(), requestId)
         && incoming().updatedAt == request.time
         && incoming().updatedBy == request.auth.uid
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+        && isChangedOnly([
           'status', 'assignedStaffUid', 'assignedStaffName', 'staffNotes',
           'statusReason', 'convertedMemberId', 'convertedAt',
           'flaggedForDeletion', 'flaggedReason', 'archivedAt', 'archivedBy',
@@ -3725,13 +4087,15 @@ service cloud.firestore {
         && (
           incoming().status != 'archived'
           || (
-            rawIsAdmin()
+            rawHasPerm('members.archive')
             && isValidString(incoming().statusReason, 3, 300)
             && incoming().archivedAt == request.time
             && incoming().archivedBy == request.auth.uid
           )
         );
-      allow delete: if false;
+      allow delete: if isSuperAdmin()
+        && isValidId(requestId)
+        && existing().status == 'archived';
     }
 
     // =========================================================================
@@ -3742,7 +4106,7 @@ service cloud.firestore {
     match /system/pointsSettings {
       allow get: if isActiveUser();
       allow list: if false;
-      allow create, update: if isAdmin() && isValidPointsSettings(incoming());
+      allow create, update: if hasPerm('settings.manage') && isValidPointsSettings(incoming());
       allow delete: if false;
     }
 
@@ -3763,9 +4127,9 @@ service cloud.firestore {
         && afterSummary.updatedAt == request.time
         && (
           (
-            rawIsAdmin()
+            rawHasPerm('points.adjust')
             && data.type == 'admin_adjust'
-            && data.awardedByRole == 'admin'
+            && data.awardedByRole == rawRole()
             && isValidString(data.reason, 3, 300)
           )
           ||
@@ -3774,7 +4138,7 @@ service cloud.firestore {
             && hasDeterministicEarnLedgerId(data, entryId)
             && isValidId(data.attendanceId)
             && existsAfter(/databases/$(database)/documents/attendance/$(data.attendanceId))
-            && (rawIsAdminOrStaff() || data.memberId == callerMemberId())
+            && (rawHasPerm('attendance.manual') || rawHasPerm('attendance.kiosk') || data.memberId == callerMemberId())
             && (
               data.type != 'visit'
               || !exists(/databases/$(database)/documents/memberPointsSummary/$(data.memberId))
@@ -3802,7 +4166,7 @@ service cloud.firestore {
           )
           ||
           (
-            rawIsAdminOrStaff()
+            rawHasPerm('rewards.approve')
             && data.type == 'redeem_refund'
             && data.points > 0
             && isValidId(data.redemptionId)
@@ -3829,11 +4193,14 @@ service cloud.firestore {
 
     // 34. Append-Only Points Ledger (NEVER update or delete; deterministic IDs + getAfter coupling)
     match /pointsLedger/{entryId} {
-      allow get: if isValidId(entryId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || existing().memberId == callerMemberId());
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || resource.data.memberId == callerMemberId());
+      allow read: if isActiveUser()
+        && (
+          rawHasPerm('points.adjust')
+          || rawHasPerm('reports.operational')
+          || rawHasPerm('rewards.approve')
+          || rawHasPerm('members.view')
+          || resource.data.memberId == callerMemberId()
+        );
       allow create: if isValidId(entryId)
         && isActiveUser()
         && isValidPointsLedgerEntry(incoming(), entryId)
@@ -3870,15 +4237,31 @@ service cloud.firestore {
     match /memberPointsSummary/{memberId} {
       allow get: if isValidId(memberId)
         && isActiveUser()
-        && (rawIsAdminOrStaff() || memberId == callerMemberId());
-      allow list: if isAdminOrStaff();
+        && (
+          rawHasPerm('members.view')
+          || rawHasPerm('points.adjust')
+          || rawHasPerm('rewards.approve')
+          || memberId == callerMemberId()
+        );
+      allow list: if isActiveUser()
+        && (
+          rawHasPerm('members.view')
+          || rawHasPerm('points.adjust')
+          || rawHasPerm('rewards.approve')
+        );
       allow create: if isValidId(memberId)
         && isActiveUser()
         && isValidMemberPointsSummary(incoming(), memberId)
         && (
           rawIsAdmin()
+          || rawHasPerm('points.adjust')
           || (
-            (rawIsAdminOrStaff() || memberId == callerMemberId())
+            (
+              rawHasPerm('attendance.manual')
+              || rawHasPerm('attendance.kiosk')
+              || rawHasPerm('rewards.approve')
+              || memberId == callerMemberId()
+            )
             && isValidId(incoming().lastLedgerId)
             && existsAfter(/databases/$(database)/documents/pointsLedger/$(incoming().lastLedgerId))
             && summaryCreateMatchesLedger(
@@ -3893,8 +4276,14 @@ service cloud.firestore {
         && isValidMemberPointsSummary(incoming(), memberId)
         && (
           rawIsAdmin()
+          || rawHasPerm('points.adjust')
           || (
-            (rawIsAdminOrStaff() || memberId == callerMemberId())
+            (
+              rawHasPerm('attendance.manual')
+              || rawHasPerm('attendance.kiosk')
+              || rawHasPerm('rewards.approve')
+              || memberId == callerMemberId()
+            )
             && isValidId(incoming().lastLedgerId)
             && existsAfter(/databases/$(database)/documents/pointsLedger/$(incoming().lastLedgerId))
             && summaryUpdateMatchesLedger(
@@ -3914,24 +4303,22 @@ service cloud.firestore {
       allow list: if isActiveUser();
       allow create, update: if isValidMonthKey(monthKey)
         && isValidLeaderboardMonthly(incoming(), monthKey)
-        && isAdminOrStaff();
+        && canWritePointsRollup();
       allow delete: if false;
     }
 
     match /summary/hallOfFame {
       allow get: if isActiveUser();
       allow list: if false;
-      allow create, update: if isValidHallOfFame(incoming()) && isAdminOrStaff();
+      allow create, update: if isValidHallOfFame(incoming())
+        && canWritePointsRollup();
       allow delete: if false;
     }
 
     // 37. Rewards Catalog (Admin creates/updates/archives; Active users read active rewards; never hard-deleted)
     match /rewards/{rewardId} {
-      allow get: if isValidId(rewardId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || existing().active == true);
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || resource.data.active == true);
+      allow read: if isActiveUser()
+        && (rawHasPerm('rewards.approve') || resource.data.active == true);
       allow create: if isValidId(rewardId)
         && isAdmin()
         && isValidReward(incoming(), rewardId)
@@ -3951,22 +4338,21 @@ service cloud.firestore {
           )
           ||
           (
-            rawRole() == 'staff'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['stockRemaining', 'updatedAt'])
+            rawHasPerm('rewards.approve')
+            && isChangedOnly(['stockRemaining', 'updatedAt'])
             && existing().stockRemaining > 0
             && incoming().stockRemaining == existing().stockRemaining - 1
           )
         );
-      allow delete: if false;
+      allow delete: if isSuperAdmin()
+        && isValidId(rewardId)
+        && (existing().get('archived', false) == true || existing().active == false);
     }
 
     // 38. Reward Redemptions (Trainee requests pending + reserves points; Staff/Admin approve/reject with Staff value cap)
     match /rewardRedemptions/{redemptionId} {
-      allow get: if isValidId(redemptionId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || existing().memberId == callerMemberId());
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || resource.data.memberId == callerMemberId());
+      allow read: if isActiveUser()
+        && (rawHasPerm('rewards.approve') || resource.data.memberId == callerMemberId());
       allow create: if isValidId(redemptionId)
         && isActiveUser()
         && isValidRewardRedemption(incoming(), redemptionId)
@@ -3991,7 +4377,7 @@ service cloud.firestore {
         && incoming().pointsCost == existing().pointsCost
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && isAdminOrStaff()
+        && hasPerm('rewards.approve')
         && (
           (
             existing().status == 'pending'
@@ -4026,13 +4412,15 @@ service cloud.firestore {
 
     // 39. Single-Use Expiring Reward Vouchers (Trainee reads own; Admin/Staff issue & mark used once at subscription)
     match /vouchers/{voucherId} {
-      allow get: if isValidId(voucherId)
-        && isActiveUser()
-        && (rawIsAdminOrStaff() || existing().memberId == callerMemberId());
-      allow list: if isActiveUser()
-        && (rawIsAdminOrStaff() || resource.data.memberId == callerMemberId());
+      allow read: if isActiveUser()
+        && (
+          rawHasPerm('rewards.approve')
+          || rawHasPerm('subscriptions.create')
+          || rawHasPerm('subscriptions.renew')
+          || resource.data.memberId == callerMemberId()
+        );
       allow create: if isValidId(voucherId)
-        && isAdminOrStaff()
+        && hasPerm('rewards.approve')
         && isValidVoucher(incoming(), voucherId)
         && incoming().status == 'active'
         && incoming().usedAt == null
@@ -4045,7 +4433,7 @@ service cloud.firestore {
         && (rawIsAdmin() || get(/databases/$(database)/documents/rewardRedemptions/$(incoming().redemptionId)).data.pointsCost <= staffRewardApproveCapVal());
       allow update: if isValidId(voucherId)
         && isValidVoucher(incoming(), voucherId)
-        && isAdminOrStaff()
+        && isActiveUser() && (rawHasPerm('rewards.approve') || rawHasPerm('subscriptions.create') || rawHasPerm('subscriptions.renew'))
         && existing().status == 'active'
         && incoming().id == existing().id
         && incoming().code == existing().code

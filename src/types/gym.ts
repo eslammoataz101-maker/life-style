@@ -234,6 +234,13 @@ export interface MemberProfile {
   latestHeightCm: number;
   latestBodyFatPct: number;
   active: boolean;
+  archived?: boolean;
+  archivedAt?: Timestamp | null;
+  archivedBy?: string;
+  archiveReason?: string;
+  anonymized?: boolean;
+  anonymizedAt?: Timestamp | null;
+  anonymizedBy?: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
   createdBy: string;

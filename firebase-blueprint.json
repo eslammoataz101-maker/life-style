@@ -91,7 +91,21 @@
         "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
         "fullNameLower": { "type": "string", "minLength": 0, "maxLength": 120 },
         "role": { "type": "string", "enum": ["admin", "staff", "coach", "trainee"] },
+        "superAdmin": { "type": "boolean" },
+        "permissions": {
+          "type": "object",
+          "description": "Map of granular permission keys to booleans (staff/coach only; empty for trainees; admins hold all)."
+        },
+        "presetId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "presetName": { "type": "string", "minLength": 0, "maxLength": 100 },
         "active": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "archivedAt": { "type": ["string", "null"], "format": "date-time" },
+        "archivedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "archiveReason": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "anonymized": { "type": "boolean" },
+        "anonymizedAt": { "type": ["string", "null"], "format": "date-time" },
+        "anonymizedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
         "authEmail": { "type": "string", "minLength": 5, "maxLength": 150 },
         "recoveryEmail": { "type": "string", "minLength": 0, "maxLength": 150 },
         "photoUrl": { "type": "string", "minLength": 0, "maxLength": 45050 },
@@ -111,6 +125,29 @@
         "uid", "username", "phone", "fullName", "role", "active",
         "authEmail", "recoveryEmail", "photoUrl", "assignedCoachId",
         "mustChangePassword", "leaderboardOptIn", "notes",
+        "createdAt", "updatedAt", "createdBy"
+      ]
+    },
+    "RolePreset": {
+      "title": "RolePreset",
+      "description": "Reusable staff/coach permission template copied onto a user account at apply time.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "targetRole": { "type": "string", "enum": ["staff", "coach"] },
+        "permissions": {
+          "type": "object",
+          "description": "Map of granular permission keys to booleans."
+        },
+        "isSystem": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" }
+      },
+      "required": [
+        "id", "name", "description", "targetRole", "permissions",
         "createdAt", "updatedAt", "createdBy"
       ]
     },
@@ -165,7 +202,10 @@
             "POINTS_SETTINGS_UPDATED", "POINTS_ADJUSTED", "POINTS_SUMMARIES_REBUILT",
             "REWARD_CREATED", "REWARD_UPDATED", "REWARD_ARCHIVED",
             "REWARD_REQUESTED", "REWARD_APPROVED", "REWARD_REJECTED",
-            "VOUCHER_REDEEMED", "LOGIN_REISSUED"
+            "VOUCHER_REDEEMED", "LOGIN_REISSUED",
+            "PERMISSIONS_UPDATED", "SUPERADMIN_CHANGED",
+            "PRESET_CREATED", "PRESET_UPDATED", "PRESET_DELETED", "PRESET_REAPPLIED",
+            "RECORD_ARCHIVED", "RECORD_RESTORED", "RECORD_PURGED", "RECORD_ANONYMIZED", "DATA_CORRECTED"
           ]
         },
         "targetUid": { "type": "string", "minLength": 0, "maxLength": 128 },
@@ -182,6 +222,7 @@
       "properties": {
         "totalUsers": { "type": "number" },
         "activeAdmins": { "type": "number" },
+        "activeSuperAdmins": { "type": "number" },
         "activeStaff": { "type": "number" },
         "activeCoaches": { "type": "number" },
         "activeTrainees": { "type": "number" },
@@ -1572,7 +1613,8 @@
     "/system/publicProfile": { "schema": { "$ref": "#/entities/PublicGymProfile" }, "description": "Public contact details and Join form toggle/welcome message." },
     "/system/pointsSettings": { "schema": { "$ref": "#/entities/PointsSettings" }, "description": "Admin-managed attendance points, loyalty levels, reward budget, and prize configuration." },
     "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminMarker" }, "description": "Authoritative active admin registry." },
-    "/users/{uid}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "RBAC user accounts." },
+    "/users/{uid}": { "schema": { "$ref": "#/entities/UserAccount" }, "description": "RBAC user accounts with optional permissions map, superAdmin flag, and archive/anonymize metadata." },
+    "/rolePresets/{presetId}": { "schema": { "$ref": "#/entities/RolePreset" }, "description": "Reusable staff and coach permission presets copied onto accounts at apply time." },
     "/loginIndex/{lookupId}": { "schema": { "$ref": "#/entities/LoginIndexEntry" }, "description": "SHA-256 lookup to opaque internal auth email." },
     "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLogEntry" }, "description": "Immutable append-only audit trail." },
     "/summary/accounts": { "schema": { "$ref": "#/entities/AccountsSummary" }, "description": "Pre-aggregated user counters." },

@@ -7,6 +7,7 @@ import {
   getRouteLabel,
   getVisibleNavRoutes,
 } from '../config/navigation';
+import { hasPermission } from '../config/permissions';
 import { searchMembersGlobal } from '../services/membersService';
 import type { UserAccount } from '../types/auth';
 import { SUBSCRIPTION_STATUS_LABELS_AR, type MemberProfile } from '../types/gym';
@@ -41,12 +42,12 @@ export const GlobalSearchSheet: React.FC<GlobalSearchSheetProps> = ({
 
   const canSearchMembers =
     userProfile.role === 'admin' ||
-    userProfile.role === 'staff' ||
-    userProfile.role === 'coach';
+    userProfile.role === 'coach' ||
+    hasPermission(userProfile, 'members.view');
 
   const visibleRoutes = useMemo(
-    () => getVisibleNavRoutes(userProfile.role, featureFlags),
-    [userProfile.role, featureFlags]
+    () => getVisibleNavRoutes(userProfile.role, featureFlags, userProfile),
+    [userProfile, featureFlags]
   );
 
   const matchedPages = useMemo(() => {

@@ -22,6 +22,7 @@ import {
   type OpenVisitRecord,
 } from '../types/gym';
 import {
+  mapSelfCheckInErrorToArabic,
   recordEmployeeShiftQrCheckIn,
   recordSelfQrCheckOut,
   recordTraineeQrCheckIn,
@@ -186,7 +187,12 @@ export const QrScannerCard: React.FC<QrScannerCardProps> = ({
           onCheckedIn(record, warningMessage);
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'تعذر إتمام العملية.');
+        setError(
+          mapSelfCheckInErrorToArabic(
+            err,
+            isCheckoutMode ? 'checkout' : isShiftUser ? 'shift' : 'checkin'
+          )
+        );
       } finally {
         setSubmitting(false);
         busyRef.current = false;

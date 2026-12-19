@@ -74,6 +74,7 @@ import { QrScannerCard } from './QrScannerCard';
 import { ReceiptModal } from './ReceiptModal';
 import type { Phase1Tab } from './RoleOverviewView';
 import { ScheduleView } from './ScheduleView';
+import { ScrollableTabStrip } from './ScrollableTabStrip';
 import { TraineeAttendanceCalendar } from './TraineeAttendanceCalendar';
 import { TraineeProgressTab } from './TraineeProgressTab';
 import { TraineeWorkoutPlanTab } from './TraineeWorkoutPlanTab';
@@ -385,41 +386,16 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
         </div>
       </header>
 
-      {/* Clean Underline Sub-Navigation */}
-      <nav
-        aria-label="أقسام بوابة المتدرب"
-        className="flex items-center gap-1 overflow-x-auto border-b border-zinc-800/80"
-      >
-        {PORTAL_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveSubTab(tab.id)}
-              aria-current={isActive ? 'page' : undefined}
-              className={`relative inline-flex min-h-[44px] items-center gap-1.5 px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                isActive ? 'text-[#C9A84C]' : 'text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span>{tab.label}</span>
-              {tab.id === 'subscription' && dueInstallmentsCount > 0 && (
-                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#A52A2A] text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
-                  {dueInstallmentsCount}
-                </span>
-              )}
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-0 inset-x-1 h-[2px] rounded-t-full bg-[#C9A84C]"
-                />
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Clean Scrollable RTL Underline Sub-Navigation */}
+      <ScrollableTabStrip
+        ariaLabel="أقسام بوابة المتدرب"
+        items={PORTAL_TABS.map((tab) => ({
+          ...tab,
+          badgeCount: tab.id === 'subscription' ? dueInstallmentsCount : undefined,
+        }))}
+        activeId={activeSubTab}
+        onChange={setActiveSubTab}
+      />
 
       {toast && (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm font-medium text-emerald-300">

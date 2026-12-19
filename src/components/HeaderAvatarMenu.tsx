@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, LogOut, Settings, UserCircle } from 'lucide-react';
 import type { AppRouteId } from '../config/navigation';
+import { hasPermission, isSuperAdminUser } from '../config/permissions';
 import { ROLE_LABELS_AR, type UserAccount } from '../types/auth';
 
 interface HeaderAvatarMenuProps {
@@ -47,7 +48,8 @@ export const HeaderAvatarMenu: React.FC<HeaderAvatarMenuProps> = ({
     };
   }, [open]);
 
-  const isAdmin = userProfile.role === 'admin';
+  const canOpenSettings = hasPermission(userProfile, 'settings.manage');
+  const isSuperAdmin = isSuperAdminUser(userProfile);
 
   const handleSelect = (tab: AppRouteId) => {
     setOpen(false);
@@ -100,6 +102,7 @@ export const HeaderAvatarMenu: React.FC<HeaderAvatarMenuProps> = ({
             </p>
             <p className="text-xs text-zinc-400 truncate mt-0.5">
               {ROLE_LABELS_AR[userProfile.role]}
+              {isSuperAdmin ? ' · مدير النظام' : ''}
             </p>
           </div>
 
@@ -118,7 +121,7 @@ export const HeaderAvatarMenu: React.FC<HeaderAvatarMenuProps> = ({
               <span>ملفي الشخصي</span>
             </button>
 
-            {isAdmin && (
+            {canOpenSettings && (
               <button
                 type="button"
                 role="menuitem"

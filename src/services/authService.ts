@@ -29,8 +29,18 @@ import {
 } from 'firebase/firestore';
 import { auth, db, firebaseConfig, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  canGrantPermissionMap,
+  diffPermissions,
+  hasPermission,
+  isSuperAdminUser,
+  PERMISSION_BY_ID,
+  sanitizePermissionsForRole,
+  type PermissionsMap,
+} from '../config/permissions';
+import {
   getCoachIdForUser,
   getMemberIdForUser,
+  ROLE_LABELS_AR,
   SYSTEM_SETTINGS_DEFAULTS,
   type AccountsSummary,
   type AuditAction,
@@ -207,6 +217,7 @@ export async function bootstrapFirstAdmin(input: FirstAdminSetupInput): Promise<
     fullName,
     fullNameLower,
     role: 'admin',
+    superAdmin: true,
     active: true,
     authEmail,
     recoveryEmail,
@@ -235,6 +246,7 @@ export async function bootstrapFirstAdmin(input: FirstAdminSetupInput): Promise<
   batch.set(doc(db, 'summary', 'accounts'), {
     totalUsers: 1,
     activeAdmins: 1,
+    activeSuperAdmins: 1,
     activeStaff: 0,
     activeCoaches: 0,
     activeTrainees: 0,
@@ -338,11 +350,30 @@ export interface CreateAccountInput {
   username: string;
   phone: string;
   role: UserRole;
+  superAdmin?: boolean;
+  permissions?: PermissionsMap;
+  presetId?: string;
+  presetName?: string;
   password: string;
   recoveryEmail?: string;
   assignedCoachId?: string;
   mustChangePassword?: boolean;
   notes?: string;
+}
+
+function buildPermissionDiffSummary(
+  before: PermissionsMap | undefined,
+  after: PermissionsMap | undefined
+): string {
+  const { added, removed } = diffPermissions(before, after);
+  const parts: string[] = [];
+  if (added.length > 0) {
+    parts.push(`إضافة: ${added.map((k) => PERMISSION_BY_ID[k].label).join('، ')}`);
+  }
+  if (removed.length > 0) {
+    parts.push(`سحب: ${removed.map((k) => PERMISSION_BY_ID[k].label).join('، ')}`);
+  }
+  return parts.join(' | ');
 }
 
 /**
@@ -361,6 +392,31 @@ export async function createAccountAsAdmin(
   const recoveryEmail = (input.recoveryEmail || '').trim().toLowerCase();
   const assignedCoachId = input.role === 'trainee' ? (input.assignedCoachId || '').trim() : '';
   const notes = (input.notes || '').trim();
+
+  const isActorSuperAdmin = isSuperAdminUser(adminProfile);
+  const isActorAdmin = adminProfile.role === 'admin';
+  const canManageUsers = isActorAdmin || hasPermission(adminProfile, 'users.manage');
+
+  if (!canManageUsers) {
+    throw new Error('ليست لديك صلاحية إنشاء حسابات.');
+  }
+  if (input.role === 'admin' && !isActorSuperAdmin) {
+    throw new Error('إنشاء حساب مدير نادي أو مدير نظام متاح لمدير النظام فقط.');
+  }
+
+  const nextSuperAdmin = input.role === 'admin' && isActorSuperAdmin && Boolean(input.superAdmin);
+  const cleanPermissions =
+    input.role === 'staff' || input.role === 'coach'
+      ? sanitizePermissionsForRole(input.role, input.permissions)
+      : {};
+  const presetId =
+    input.role === 'staff' || input.role === 'coach' ? (input.presetId || '').trim() : '';
+  const presetName =
+    input.role === 'staff' || input.role === 'coach' ? (input.presetName || '').trim() : '';
+
+  if (!isActorAdmin && !canGrantPermissionMap(adminProfile, {}, cleanPermissions)) {
+    throw new Error('لا يمكنك منح صلاحية لا تملكها في حسابك.');
+  }
 
   if (fullName.length < VALIDATION_LIMITS.fullNameMin || fullName.length > VALIDATION_LIMITS.fullNameMax) {
     throw new Error('يرجى إدخال الاسم الكامل (من 2 إلى 100 حرف).');
@@ -425,7 +481,7 @@ export async function createAccountAsAdmin(
   const batch = writeBatch(db);
   const now = serverTimestamp();
 
-  batch.set(doc(db, 'users', newUid), {
+  const newUserDoc: Record<string, unknown> = {
     uid: newUid,
     username,
     phone,
@@ -443,7 +499,17 @@ export async function createAccountAsAdmin(
     createdAt: now,
     updatedAt: now,
     createdBy: adminProfile.uid,
-  });
+  };
+  if (input.role === 'admin') {
+    newUserDoc.superAdmin = nextSuperAdmin;
+  }
+  if (input.role === 'staff' || input.role === 'coach') {
+    newUserDoc.permissions = cleanPermissions;
+    newUserDoc.presetId = presetId;
+    newUserDoc.presetName = presetName;
+  }
+
+  batch.set(doc(db, 'users', newUid), newUserDoc);
 
   if (input.role === 'admin') {
     batch.set(doc(db, 'admins', newUid), {
@@ -466,20 +532,33 @@ export async function createAccountAsAdmin(
     updatedAt: now,
   });
 
-  batch.update(doc(db, 'summary', 'accounts'), {
+  const summaryUpdate: Record<string, unknown> = {
     totalUsers: increment(1),
     [summaryFieldForRole(input.role)]: increment(1),
     updatedAt: now,
-  });
+  };
+  if (nextSuperAdmin) {
+    summaryUpdate.activeSuperAdmins = increment(1);
+  }
+  batch.update(doc(db, 'summary', 'accounts'), summaryUpdate);
+
+  const permCount = Object.keys(cleanPermissions).length;
+  const presetSuffix = presetName ? `، قالب: ${presetName}` : '';
+  const permSuffix =
+    input.role === 'staff' || input.role === 'coach'
+      ? ` (${permCount} صلاحية مفعلة${presetSuffix})`
+      : nextSuperAdmin
+        ? ' (مدير النظام)'
+        : '';
 
   batch.set(doc(collection(db, 'auditLogs')), {
     actorUid: adminProfile.uid,
     actorName: adminProfile.fullName,
-    actorRole: 'admin',
+    actorRole: adminProfile.role,
     action: 'USER_CREATED',
     targetUid: newUid,
     targetLabel: `${fullName} (${username})`,
-    details: `تم إنشاء حساب بدور (${input.role}) وهاتف ${phone}.`,
+    details: `تم إنشاء حساب بدور (${ROLE_LABELS_AR[input.role]})${permSuffix} وهاتف ${phone}.`.slice(0, 500),
     createdAt: now,
   });
 
@@ -497,6 +576,10 @@ export interface UpdateAccountInput {
   username: string;
   phone: string;
   role: UserRole;
+  superAdmin?: boolean;
+  permissions?: PermissionsMap;
+  presetId?: string;
+  presetName?: string;
   recoveryEmail: string;
   assignedCoachId: string;
   mustChangePassword: boolean;
@@ -508,6 +591,21 @@ export async function updateAccountAsAdmin(
   targetUser: UserAccount,
   input: UpdateAccountInput
 ): Promise<void> {
+  const isSelf = targetUser.uid === adminProfile.uid;
+  const isActorSuperAdmin = isSuperAdminUser(adminProfile);
+  const isActorAdmin = adminProfile.role === 'admin';
+  const canManageUsers = isActorAdmin || hasPermission(adminProfile, 'users.manage');
+
+  if (!canManageUsers && !isSelf) {
+    throw new Error('ليست لديك صلاحية تعديل هذا الحساب.');
+  }
+  if (!isSelf && targetUser.role === 'admin' && !isActorSuperAdmin) {
+    throw new Error('تعديل حسابات المديرين متاح لمدير النظام فقط.');
+  }
+  if (!isSelf && input.role === 'admin' && !isActorSuperAdmin) {
+    throw new Error('ترقية حساب إلى مدير نادي متاح لمدير النظام فقط.');
+  }
+
   const fullName = input.fullName.trim();
   const fullNameLower = normalizeSearchText(fullName);
   const username = normalizeUsername(input.username);
@@ -516,13 +614,13 @@ export async function updateAccountAsAdmin(
   const assignedCoachId = input.role === 'trainee' ? input.assignedCoachId.trim() : '';
   const notes = input.notes.trim();
 
-  if (targetUser.uid === adminProfile.uid && input.role !== 'admin') {
-    throw new Error('لا يمكنك تخفيض صلاحيتك الخاصة كمدير للنظام.');
+  if (isSelf && input.role !== targetUser.role) {
+    throw new Error('لا يمكنك تعديل دورك أو صلاحياتك الخاصة.');
   }
   if (fullName.length < VALIDATION_LIMITS.fullNameMin || fullName.length > VALIDATION_LIMITS.fullNameMax) {
     throw new Error('يرجى إدخال الاسم الكامل (من 2 إلى 100 حرف).');
   }
-  if (!isValidUsername(username)) {
+  if (isActorAdmin && !isValidUsername(username)) {
     throw new Error('اسم المستخدم غير صالح.');
   }
   if (!isValidEgyptianPhone(phone)) {
@@ -532,9 +630,34 @@ export async function updateAccountAsAdmin(
     throw new Error('صيغة البريد الإلكتروني غير صالحة.');
   }
 
-  const usernameChanged = username !== targetUser.username;
+  const usernameChanged = isActorAdmin && username !== targetUser.username;
   const phoneChanged = phone !== targetUser.phone;
-  const roleChanged = input.role !== targetUser.role;
+  const roleChanged = !isSelf && input.role !== targetUser.role;
+
+  const beforePerms =
+    targetUser.role === 'staff' || targetUser.role === 'coach'
+      ? sanitizePermissionsForRole(targetUser.role, targetUser.permissions as PermissionsMap | undefined)
+      : {};
+  const nextPerms =
+    input.role === 'staff' || input.role === 'coach'
+      ? sanitizePermissionsForRole(input.role, input.permissions)
+      : {};
+  const permsDiff = diffPermissions(beforePerms, nextPerms);
+  const permsChanged =
+    !isSelf &&
+    (input.role === 'staff' || input.role === 'coach') &&
+    (permsDiff.added.length > 0 || permsDiff.removed.length > 0 || !targetUser.permissions);
+
+  if (!isSelf && !isActorAdmin && !canGrantPermissionMap(adminProfile, beforePerms, nextPerms)) {
+    throw new Error('لا يمكنك منح صلاحية لا تملكها في حسابك.');
+  }
+
+  const prevSuperAdmin = targetUser.role === 'admin' && targetUser.superAdmin === true;
+  const nextSuperAdmin =
+    !isSelf && input.role === 'admin' && isActorSuperAdmin
+      ? Boolean(input.superAdmin)
+      : prevSuperAdmin;
+  const superAdminChanged = !isSelf && isActorSuperAdmin && prevSuperAdmin !== nextSuperAdmin;
 
   const [oldUHash, newUHash, oldPHash, newPHash] = await Promise.all([
     hashUsernameLookup(targetUser.username),
@@ -562,17 +685,34 @@ export async function updateAccountAsAdmin(
   const updatePayload: Record<string, unknown> = {
     fullName,
     fullNameLower,
-    username,
     phone,
     recoveryEmail,
     notes,
     updatedAt: now,
   };
 
-  if (targetUser.uid !== adminProfile.uid) {
+  if (isActorAdmin) {
+    updatePayload.username = username;
+  }
+
+  if (!isSelf) {
     updatePayload.role = input.role;
     updatePayload.assignedCoachId = assignedCoachId;
-    updatePayload.mustChangePassword = input.mustChangePassword;
+    if (isActorAdmin) {
+      updatePayload.mustChangePassword = input.mustChangePassword;
+    }
+    if (input.role === 'staff' || input.role === 'coach') {
+      updatePayload.permissions = nextPerms;
+      updatePayload.presetId = (input.presetId || '').trim();
+      updatePayload.presetName = (input.presetName || '').trim();
+    } else {
+      updatePayload.permissions = {};
+      updatePayload.presetId = '';
+      updatePayload.presetName = '';
+    }
+    if (isActorSuperAdmin) {
+      updatePayload.superAdmin = input.role === 'admin' ? nextSuperAdmin : false;
+    }
   }
 
   batch.update(doc(db, 'users', targetUser.uid), updatePayload);
@@ -599,6 +739,9 @@ export async function updateAccountAsAdmin(
     });
   }
 
+  const summaryUpdate: Record<string, unknown> = { updatedAt: now };
+  let shouldUpdateSummary = false;
+
   if (roleChanged) {
     if (input.role === 'admin') {
       batch.set(doc(db, 'admins', targetUser.uid), {
@@ -612,27 +755,56 @@ export async function updateAccountAsAdmin(
     }
 
     if (targetUser.active) {
-      batch.update(doc(db, 'summary', 'accounts'), {
-        [summaryFieldForRole(targetUser.role)]: increment(-1),
-        [summaryFieldForRole(input.role)]: increment(1),
-        updatedAt: now,
-      });
+      summaryUpdate[summaryFieldForRole(targetUser.role)] = increment(-1);
+      summaryUpdate[summaryFieldForRole(input.role)] = increment(1);
+      shouldUpdateSummary = true;
     }
   }
 
-  const auditAction: AuditAction = roleChanged ? 'ROLE_CHANGED' : 'USER_UPDATED';
-  const auditDetails = roleChanged
-    ? `تم تغيير الصلاحية من (${targetUser.role}) إلى (${input.role}) وتحديث البيانات.`
-    : `تم تحديث بيانات الحساب (${fullName}).`;
+  if (superAdminChanged && targetUser.active && targetUser.archived !== true) {
+    summaryUpdate.activeSuperAdmins = increment(nextSuperAdmin ? 1 : -1);
+    shouldUpdateSummary = true;
+  }
+
+  if (shouldUpdateSummary) {
+    batch.update(doc(db, 'summary', 'accounts'), summaryUpdate);
+  }
+
+  const auditAction: AuditAction = superAdminChanged
+    ? 'SUPERADMIN_CHANGED'
+    : roleChanged
+      ? 'ROLE_CHANGED'
+      : permsChanged
+        ? 'PERMISSIONS_UPDATED'
+        : 'USER_UPDATED';
+
+  const detailParts: string[] = [];
+  if (superAdminChanged) {
+    detailParts.push(
+      nextSuperAdmin ? 'تم منح صلاحية مدير النظام.' : 'تم سحب صلاحية مدير النظام.'
+    );
+  }
+  if (roleChanged) {
+    detailParts.push(
+      `تغيير الدور من (${ROLE_LABELS_AR[targetUser.role]}) إلى (${ROLE_LABELS_AR[input.role]}).`
+    );
+  }
+  if (permsChanged) {
+    const diffText = buildPermissionDiffSummary(beforePerms, nextPerms);
+    detailParts.push(diffText ? `تحديث الصلاحيات — ${diffText}` : 'تثبيت خريطة الصلاحيات الصريحة.');
+  }
+  if (detailParts.length === 0) {
+    detailParts.push(`تم تحديث بيانات الحساب (${fullName}).`);
+  }
 
   batch.set(doc(collection(db, 'auditLogs')), {
     actorUid: adminProfile.uid,
     actorName: adminProfile.fullName,
-    actorRole: 'admin',
+    actorRole: adminProfile.role,
     action: auditAction,
     targetUid: targetUser.uid,
     targetLabel: `${fullName} (${username})`,
-    details: auditDetails,
+    details: detailParts.join(' | ').slice(0, 500),
     createdAt: now,
   });
 
@@ -651,6 +823,9 @@ export async function toggleAccountActiveAsAdmin(
   if (targetUser.uid === adminProfile.uid) {
     throw new Error('لا يمكنك تعطيل حسابك الخاص.');
   }
+  if (targetUser.role === 'admin' && !isSuperAdminUser(adminProfile)) {
+    throw new Error('تعطيل أو تفعيل حساب مدير متاح لمدير النظام فقط.');
+  }
   if (targetUser.active === nextActive) return;
 
   const batch = writeBatch(db);
@@ -668,16 +843,20 @@ export async function toggleAccountActiveAsAdmin(
   }
 
   const roleCounter = summaryFieldForRole(targetUser.role);
-  batch.update(doc(db, 'summary', 'accounts'), {
+  const summaryUpdate: Record<string, unknown> = {
     [roleCounter]: increment(nextActive ? 1 : -1),
     disabledUsers: increment(nextActive ? -1 : 1),
     updatedAt: now,
-  });
+  };
+  if (targetUser.role === 'admin' && targetUser.superAdmin === true && targetUser.archived !== true) {
+    summaryUpdate.activeSuperAdmins = increment(nextActive ? 1 : -1);
+  }
+  batch.update(doc(db, 'summary', 'accounts'), summaryUpdate);
 
   batch.set(doc(collection(db, 'auditLogs')), {
     actorUid: adminProfile.uid,
     actorName: adminProfile.fullName,
-    actorRole: 'admin',
+    actorRole: adminProfile.role,
     action: nextActive ? 'USER_ENABLED' : 'USER_DISABLED',
     targetUid: targetUser.uid,
     targetLabel: `${targetUser.fullName} (${targetUser.username})`,
@@ -1138,6 +1317,7 @@ export interface UpdateSystemSettingsInput {
   joinFormWelcomeText?: string;
   joinFormRetentionDays?: number;
   whatsappTemplateJoinReply?: string;
+  checkInDiagnosticsEnabled?: boolean;
 }
 
 export async function updateSystemSettings(
@@ -1296,6 +1476,10 @@ export async function updateSystemSettings(
     payload.joinFormRetentionDays = days;
   }
 
+  if (typeof updates.checkInDiagnosticsEnabled === 'boolean') {
+    payload.checkInDiagnosticsEnabled = updates.checkInDiagnosticsEnabled;
+  }
+
   let effectiveJoinEnabled = updates.joinFormEnabled;
   let effectiveJoinWelcome = updates.joinFormWelcomeText?.trim();
   if (effectiveJoinEnabled === undefined || effectiveJoinWelcome === undefined) {
@@ -1372,10 +1556,12 @@ export async function listUsersPaginated(
       constraints.push(where('role', '==', options.roleFilter));
     }
   } else if (viewer.role === 'staff') {
-    if (options.roleFilter === 'trainee' || options.roleFilter === 'coach') {
+    const canManageUsers = hasPermission(viewer, 'users.manage');
+    const allowedRoles: UserRole[] = canManageUsers ? ['trainee', 'coach', 'staff'] : ['trainee', 'coach'];
+    if (options.roleFilter && options.roleFilter !== 'all' && allowedRoles.includes(options.roleFilter)) {
       constraints.push(where('role', '==', options.roleFilter));
     } else {
-      constraints.push(where('role', 'in', ['trainee', 'coach']));
+      constraints.push(where('role', 'in', allowedRoles));
     }
   } else if (viewer.role === 'coach') {
     constraints.push(where('role', '==', 'trainee'));
@@ -1393,7 +1579,9 @@ export async function listUsersPaginated(
     const snap = await getDocs(query(collection(db, 'users'), ...constraints));
     const hasMore = snap.docs.length > pageSize;
     const sliced = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
-    const items = sliced.map((d) => d.data() as UserAccount);
+    const items = sliced
+      .map((d) => d.data() as UserAccount)
+      .filter((u) => u.archived !== true);
     return {
       items,
       lastDoc: sliced.length > 0 ? sliced[sliced.length - 1] : null,
@@ -1423,6 +1611,7 @@ export async function searchUsersGlobal(
   const usersRef = collection(db, 'users');
 
   const matchesViewerFilter = (u: UserAccount) => {
+    if (u.archived === true) return false;
     if (roleFilter !== 'all' && u.role !== roleFilter) return false;
     return true;
   };
@@ -1496,11 +1685,15 @@ export async function searchUsersGlobal(
     }
 
     // Staff & Coach: strictly enforce RBAC where clauses required by firestore.rules
+    const staffCanManageUsers = viewer.role === 'staff' && hasPermission(viewer, 'users.manage');
+    const staffAllowedRoles: UserRole[] = staffCanManageUsers
+      ? ['trainee', 'coach', 'staff']
+      : ['trainee', 'coach'];
     const baseConstraints: QueryConstraint[] =
       viewer.role === 'staff'
-        ? roleFilter === 'trainee' || roleFilter === 'coach'
+        ? roleFilter !== 'all' && staffAllowedRoles.includes(roleFilter)
           ? [where('role', '==', roleFilter)]
-          : [where('role', 'in', ['trainee', 'coach'])]
+          : [where('role', 'in', staffAllowedRoles)]
         : viewer.role === 'coach'
           ? [where('role', '==', 'trainee'), where('assignedCoachId', '==', getCoachIdForUser(viewer))]
           : [];

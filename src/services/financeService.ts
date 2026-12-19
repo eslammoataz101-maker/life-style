@@ -21,6 +21,7 @@ import {
   OperationType,
 } from '../lib/firebase';
 import type { UserAccount } from '../types/auth';
+import { hasPermission } from '../config/permissions';
 import {
   COACH_SALARY_TYPE_LABELS_AR,
   EXPENSE_CATEGORY_LABELS_AR,
@@ -1604,7 +1605,9 @@ export async function loadProfitLossReport(
   startDate: string,
   endDate: string
 ): Promise<ProfitLossReportData> {
-  assertAdminOnly(actor, 'تقارير الأرباح والخسائر');
+  if (!hasPermission(actor, 'reports.financial')) {
+    throw new Error('لا تملك صلاحية عرض تقارير الأرباح والخسائر.');
+  }
 
   const spanDays = Math.max(1, diffDaysBetweenKeys(startDate, endDate) + 1);
   const startMonth = startDate.slice(0, 7);

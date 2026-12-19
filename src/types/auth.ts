@@ -88,7 +88,18 @@ export type AuditAction =
   | 'REWARD_REQUESTED'
   | 'REWARD_APPROVED'
   | 'REWARD_REJECTED'
-  | 'VOUCHER_REDEEMED';
+  | 'VOUCHER_REDEEMED'
+  | 'PERMISSIONS_UPDATED'
+  | 'SUPERADMIN_CHANGED'
+  | 'PRESET_CREATED'
+  | 'PRESET_UPDATED'
+  | 'PRESET_DELETED'
+  | 'PRESET_REAPPLIED'
+  | 'RECORD_ARCHIVED'
+  | 'RECORD_RESTORED'
+  | 'RECORD_PURGED'
+  | 'RECORD_ANONYMIZED'
+  | 'DATA_CORRECTED';
 
 export interface UserAccount {
   uid: string;
@@ -107,6 +118,21 @@ export interface UserAccount {
   memberId?: string;
   coachId?: string;
   replacedByUid?: string;
+  /** True only for system manager accounts (admin ceiling + superAdmin powers). */
+  superAdmin?: boolean;
+  /** Explicit per-user permission flags (used for staff/coach; omitted/empty for trainee). */
+  permissions?: Partial<Record<string, boolean>>;
+  /** ID & name of last applied preset template (copied at apply time). */
+  presetId?: string;
+  presetName?: string;
+  /** Soft-archive & anonymization metadata. */
+  archived?: boolean;
+  archivedAt?: Timestamp | null;
+  archivedBy?: string;
+  archiveReason?: string;
+  anonymized?: boolean;
+  anonymizedAt?: Timestamp | null;
+  anonymizedBy?: string;
   leaderboardOptIn: boolean;
   notes: string;
   createdAt: Timestamp | null;
@@ -156,6 +182,8 @@ export interface SystemSettings {
   joinFormWelcomeText?: string;
   joinFormRetentionDays?: number; // 7..365
   whatsappTemplateJoinReply?: string;
+  /** Admin-only diagnostic logging toggle for troubleshooting self check-in steps. */
+  checkInDiagnosticsEnabled?: boolean;
   updatedAt: Timestamp | null;
   updatedBy: string;
 }
@@ -195,6 +223,7 @@ export const SYSTEM_SETTINGS_DEFAULTS = {
   joinFormRetentionDays: 30,
   whatsappTemplateJoinReply:
     'أهلاً بك يا {name} في {gym_name} 💪 استلمنا طلب انضمامك ({goal}) ويسعدنا تحديد موعدك لزيارة النادي والتعرف على الباقات المناسبة لك.',
+  checkInDiagnosticsEnabled: false,
 } as const;
 
 export function resolveSystemSettings(settings: SystemSettings | null | undefined) {
@@ -271,6 +300,10 @@ export function resolveSystemSettings(settings: SystemSettings | null | undefine
       settings?.whatsappTemplateJoinReply !== undefined && settings.whatsappTemplateJoinReply !== ''
         ? settings.whatsappTemplateJoinReply
         : SYSTEM_SETTINGS_DEFAULTS.whatsappTemplateJoinReply,
+    checkInDiagnosticsEnabled:
+      typeof settings?.checkInDiagnosticsEnabled === 'boolean'
+        ? settings.checkInDiagnosticsEnabled
+        : SYSTEM_SETTINGS_DEFAULTS.checkInDiagnosticsEnabled,
   };
 }
 
@@ -289,6 +322,7 @@ export interface AuditLogEntry {
 export interface AccountsSummary {
   totalUsers: number;
   activeAdmins: number;
+  activeSuperAdmins?: number;
   activeStaff: number;
   activeCoaches: number;
   activeTrainees: number;
@@ -297,8 +331,8 @@ export interface AccountsSummary {
 }
 
 export const ROLE_LABELS_AR: Record<UserRole, string> = {
-  admin: 'مدير النظام',
-  staff: 'موظف استقبال',
+  admin: 'مدير النادي',
+  staff: 'موظف',
   coach: 'مدرب',
   trainee: 'متدرب',
 };
@@ -397,4 +431,15 @@ export const AUDIT_ACTION_LABELS_AR: Record<AuditAction, string> = {
   REWARD_APPROVED: 'اعتماد طلب استبدال مكافأة وإصدار قسيمة',
   REWARD_REJECTED: 'رفض طلب مكافأة واسترداد النقاط المحجوزة',
   VOUCHER_REDEEMED: 'استخدام قسيمة مكافأة صالحة لمرة واحدة في الاشتراك',
+  PERMISSIONS_UPDATED: 'تعديل صلاحيات حساب (قبل/بعد)',
+  SUPERADMIN_CHANGED: 'منح أو سحب صلاحية مدير النظام',
+  PRESET_CREATED: 'إنشاء قالب صلاحيات جديد',
+  PRESET_UPDATED: 'تعديل قالب صلاحيات',
+  PRESET_DELETED: 'حذف قالب صلاحيات',
+  PRESET_REAPPLIED: 'إعادة تطبيق قالب صلاحيات على حساب',
+  RECORD_ARCHIVED: 'أرشفة سجل ونقله إلى سلة المحذوفات',
+  RECORD_RESTORED: 'استرجاع سجل من سلة المحذوفات',
+  RECORD_PURGED: 'حذف نهائي لسجل خالٍ من التبعيات',
+  RECORD_ANONYMIZED: 'أرشفة دائمة وإخفاء البيانات الشخصية',
+  DATA_CORRECTED: 'تصحيح بيانات مرجعية (مدير النظام)',
 };

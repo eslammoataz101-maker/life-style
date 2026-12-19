@@ -37,22 +37,41 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   featureFlags,
   onNavigate,
 }) => {
-  const [collapsed, setCollapsed] = useState<boolean>(() => loadSidebarCollapsed());
+  const [userChoice, setUserChoice] = useState<boolean | null>(() => loadSidebarCollapsed());
+  const [isDesktopLg, setIsDesktopLg] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1024px)').matches : true
+  );
   const [expandedGroups, setExpandedGroups] = useState<
     Partial<Record<NavGroupId, boolean>>
   >(() => loadExpandedNavGroups(userProfile.uid) ?? {});
 
+  const collapsed = userChoice !== null ? userChoice : !isDesktopLg;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const handleChange = (e: MediaQueryListEvent) => setIsDesktopLg(e.matches);
+    setIsDesktopLg(mq.matches);
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, []);
+
   const primaryRoutes = useMemo(
-    () => getSidebarPrimaryRoutes(userProfile.role, featureFlags),
-    [userProfile.role, featureFlags]
+    () => getSidebarPrimaryRoutes(userProfile.role, featureFlags, userProfile),
+    [userProfile, featureFlags]
   );
 
   const sections = useMemo(
     () =>
-      getGroupedNavSections(userProfile.role, featureFlags, {
-        excludePrimary: true,
-      }),
-    [userProfile.role, featureFlags]
+      getGroupedNavSections(
+        userProfile.role,
+        featureFlags,
+        {
+          excludePrimary: true,
+        },
+        userProfile
+      ),
+    [userProfile, featureFlags]
   );
 
   // Sync group collapse map when switching users
@@ -61,11 +80,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   }, [userProfile.uid]);
 
   const toggleCollapsed = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      saveSidebarCollapsed(next);
-      return next;
-    });
+    const next = !collapsed;
+    setUserChoice(next);
+    saveSidebarCollapsed(next);
   };
 
   const isGroupOpen = (groupId: NavGroupId): boolean => {
@@ -143,13 +160,13 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   return (
     <aside
       className={`hidden md:flex md:flex-col shrink-0 border-l border-zinc-800/80 bg-[#070709] sticky top-0 h-dvh pt-safe pb-safe transition-[width] duration-200 ease-out ${
-        collapsed ? 'w-[72px]' : 'w-60 xl:w-64'
+        collapsed ? 'w-16' : 'w-60 xl:w-64'
       }`}
     >
       {/* Brand + Collapse Toggle */}
       <div
         className={`h-16 border-b border-zinc-800/70 flex items-center shrink-0 ${
-          collapsed ? 'justify-center px-2' : 'justify-between px-4 gap-2'
+          collapsed ? 'justify-center px-1.5' : 'justify-between px-4 gap-2'
         }`}
       >
         {!collapsed && (

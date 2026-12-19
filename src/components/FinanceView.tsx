@@ -19,6 +19,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { SystemSettings, UserAccount } from '../types/auth';
+import { hasPermission } from '../config/permissions';
 import {
   PAYMENT_METHOD_LABELS_AR,
   type PaymentMethod,
@@ -80,9 +81,10 @@ interface PendingVoidTarget {
 
 export const FinanceView: React.FC<FinanceViewProps> = ({ currentUser, settings }) => {
   const isAdmin = currentUser.role === 'admin';
+  const canSeePnl = isAdmin || hasPermission(currentUser, 'reports.financial');
   const isAuthorized = currentUser.role === 'admin' || currentUser.role === 'staff';
 
-  const [activeTab, setActiveTab] = useState<FinanceSubTab>(isAdmin ? 'pnl' : 'income');
+  const [activeTab, setActiveTab] = useState<FinanceSubTab>(canSeePnl ? 'pnl' : 'income');
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -126,23 +128,25 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ currentUser, settings 
     };
   }, [datePreset, customStart, customEnd]);
 
-  // Guard activeTab if role is Staff (Staff cannot access P&L or Payroll)
+  // Guard activeTab based on role/permissions
   useEffect(() => {
-    if (!isAdmin && (activeTab === 'pnl' || activeTab === 'payroll')) {
+    if (!canSeePnl && activeTab === 'pnl') {
+      setActiveTab('income');
+    } else if (!isAdmin && activeTab === 'payroll') {
       setActiveTab('income');
     }
-  }, [isAdmin, activeTab]);
+  }, [isAdmin, canSeePnl, activeTab]);
 
   // Loaders
   const fetchPnL = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!canSeePnl) return;
     setPnlLoading(true);
     setError(null);
     try {
       const monthKey = pnlRange.end.slice(0, 7);
       const [data, checkData] = await Promise.all([
         loadProfitLossReport(currentUser, pnlRange.start, pnlRange.end),
-        loadMonthEndChecklistAdminOnly(currentUser, monthKey),
+        isAdmin ? loadMonthEndChecklistAdminOnly(currentUser, monthKey) : Promise.resolve(null),
       ]);
       setPnlReport(data);
       setChecklist(checkData);
@@ -151,7 +155,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ currentUser, settings 
     } finally {
       setPnlLoading(false);
     }
-  }, [isAdmin, currentUser, pnlRange.start, pnlRange.end]);
+  }, [isAdmin, canSeePnl, currentUser, pnlRange.start, pnlRange.end]);
 
   const handleRebuildSummaries = async () => {
     if (!isAdmin || rebuilding) return;
@@ -178,24 +182,24 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ currentUser, settings 
   // Trigger fetch when activeTab or its key filters change
   useEffect(() => {
     if (!isAuthorized) return;
-    if (activeTab === 'pnl' && isAdmin) {
+    if (activeTab === 'pnl' && canSeePnl) {
       void fetchPnL();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isAuthorized,
-    isAdmin,
+    canSeePnl,
     activeTab,
     pnlRange.start,
     pnlRange.end,
   ]);
 
   const refreshActiveTab = useCallback(() => {
-    if (activeTab === 'pnl' && isAdmin) void fetchPnL();
+    if (activeTab === 'pnl' && canSeePnl) void fetchPnL();
     else if (activeTab === 'income') setPaymentsRefreshToken((t) => t + 1);
   }, [
     activeTab,
-    isAdmin,
+    canSeePnl,
     fetchPnL,
   ]);
 
@@ -212,7 +216,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ currentUser, settings 
   };
 
   const handleExportExcel = async () => {
-    if (!isAdmin || !pnlReport) return;
+    if (!canSeePnl || !pnlReport) return;
     setExportingExcel(true);
     try {
       await exportProfitLossToExcel(pnlReport, settings?.gymName || 'LIFE STYLE GYM');
@@ -236,24 +240,15 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ currentUser, settings 
     );
   }
 
-  const subTabs: { id: FinanceSubTab; label: string; icon: React.ComponentType<{ className?: string }> }[] =
-    isAdmin
-      ? [
-          { id: 'pnl', label: 'الأرباح والملخص', icon: TrendingUp },
-          { id: 'income', label: 'الإيرادات والإيصالات', icon: Receipt },
-          { id: 'expenses', label: 'المصروفات', icon: TrendingDown },
-          { id: 'payroll', label: 'الرواتب والسلف', icon: Banknote },
-          { id: 'debts', label: 'المديونيات والأقساط', icon: AlertTriangle },
-          { id: 'closing', label: 'تقفيل الخزينة', icon: Calculator },
-          { id: 'categories', label: 'الإعدادات والفئات', icon: Settings2 },
-        ]
-      : [
-          { id: 'income', label: 'الإيرادات والإيصالات', icon: Receipt },
-          { id: 'expenses', label: 'المصروفات', icon: TrendingDown },
-          { id: 'debts', label: 'المديونيات والأقساط', icon: AlertTriangle },
-          { id: 'closing', label: 'تقفيل الخزينة', icon: Calculator },
-          { id: 'categories', label: 'الإعدادات والفئات', icon: Settings2 },
-        ];
+  const subTabs: { id: FinanceSubTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    ...(canSeePnl ? [{ id: 'pnl' as const, label: 'الأرباح والملخص', icon: TrendingUp }] : []),
+    { id: 'income', label: 'الإيرادات والإيصالات', icon: Receipt },
+    { id: 'expenses', label: 'المصروفات', icon: TrendingDown },
+    ...(isAdmin ? [{ id: 'payroll' as const, label: 'الرواتب والسلف', icon: Banknote }] : []),
+    { id: 'debts', label: 'المديونيات والأقساط', icon: AlertTriangle },
+    { id: 'closing', label: 'تقفيل الخزينة', icon: Calculator },
+    { id: 'categories', label: 'الإعدادات والفئات', icon: Settings2 },
+  ];
 
   const gymName = settings?.gymName || 'لايف ستايل جيم';
 
@@ -362,9 +357,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ currentUser, settings 
       </div>
 
       {/* ==================================================================== */}
-      {/* TAB 1: PROFIT & LOSS (STRICTLY ADMIN-ONLY)                           */}
+      {/* TAB 1: PROFIT & LOSS (admin or reports.financial)                    */}
       {/* ==================================================================== */}
-      {activeTab === 'pnl' && isAdmin && (
+      {activeTab === 'pnl' && canSeePnl && (
         <div className="space-y-5">
           {/* Date Filter, Rebuild & Export Controls */}
           <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[#0D0D0D] p-4 lg:flex-row lg:items-center lg:justify-between">
@@ -414,19 +409,21 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ currentUser, settings 
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setConfirmRebuildOpen(true)}
-                disabled={rebuilding}
-                className="inline-flex min-h-[40px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-white/15 bg-black px-3.5 py-2 text-xs font-bold text-zinc-200 transition hover:border-[#C9A84C]/60 hover:text-[#C9A84C] disabled:opacity-50"
-              >
-                {rebuilding ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <DatabaseBackup className="h-4 w-4" />
-                )}
-                إعادة بناء الملخصات
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmRebuildOpen(true)}
+                  disabled={rebuilding}
+                  className="inline-flex min-h-[40px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-white/15 bg-black px-3.5 py-2 text-xs font-bold text-zinc-200 transition hover:border-[#C9A84C]/60 hover:text-[#C9A84C] disabled:opacity-50"
+                >
+                  {rebuilding ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <DatabaseBackup className="h-4 w-4" />
+                  )}
+                  إعادة بناء الملخصات
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleExportExcel}
@@ -814,7 +811,11 @@ export const FinanceView: React.FC<FinanceViewProps> = ({ currentUser, settings 
                     )}
                   </div>
 
-                  {checklist ? (
+                  {!isAdmin ? (
+                    <p className="text-xs text-zinc-400 leading-relaxed">
+                      قائمة إغلاق الشهر وإعادة بناء الملخصات متاحة لمدير النادي فقط.
+                    </p>
+                  ) : checklist ? (
                     <div className="space-y-2.5 text-xs">
                       <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black p-2.5">
                         <div>

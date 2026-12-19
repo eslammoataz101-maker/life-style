@@ -2,26 +2,40 @@ import React, { useCallback, useEffect, useState } from 'react';
 import type { DocumentSnapshot } from 'firebase/firestore';
 import {
   AlertCircle,
+  Archive,
   Ban,
   CheckCircle2,
+  Crown,
   Edit3,
   KeyRound,
   Plus,
   RefreshCw,
   Search,
+  Shield,
   UserCheck,
   Users,
   X,
 } from 'lucide-react';
 import {
+  getEffectivePermissions,
+  hasPermission,
+  isSuperAdminUser,
+} from '../config/permissions';
+import {
   listUsersPaginated,
   searchUsersGlobal,
   toggleAccountActiveAsAdmin,
 } from '../services/authService';
+import {
+  archiveUserAccount,
+  canArchiveUserAccount,
+} from '../services/recycleBinService';
 import { ROLE_LABELS_AR, type UserAccount, type UserRole } from '../types/auth';
 import { formatCairoDate, translateFirebaseAuthError } from '../utils/validation';
 import { AccountModal } from './AccountModal';
+import { ArchiveReasonModal } from './ArchiveReasonModal';
 import { AdminPasswordModal } from './PasswordModal';
+import { RolePresetsModal } from './RolePresetsModal';
 
 interface UsersManagementViewProps {
   currentUser: UserAccount;
@@ -33,6 +47,8 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
   onDataChanged,
 }) => {
   const isAdmin = currentUser.role === 'admin';
+  const isSuperAdmin = isSuperAdminUser(currentUser);
+  const canManageUsers = isAdmin || hasPermission(currentUser, 'users.manage');
   const isStaff = currentUser.role === 'staff';
   const isCoach = currentUser.role === 'coach';
 
@@ -47,12 +63,16 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
   const [loadingMore, setLoadingMore] = useState(false);
   const [isSearchingServer, setIsSearchingServer] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showPresetsModal, setShowPresetsModal] = useState(false);
   const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
   const [passwordTarget, setPasswordTarget] = useState<UserAccount | null>(null);
   const [confirmToggleTarget, setConfirmToggleTarget] = useState<UserAccount | null>(null);
   const [toggleBusy, setToggleBusy] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<UserAccount | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
 
   // Debounce global Firestore search by 350ms to minimize reads
   useEffect(() => {
@@ -90,7 +110,6 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
     [currentUser, roleFilter]
   );
 
-  // Run global server-backed search across ALL users when debouncedQuery is non-empty
   useEffect(() => {
     let cancelled = false;
     if (!debouncedQuery) {
@@ -136,8 +155,22 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
     }
   };
 
+  const canModifyRow = (target: UserAccount): boolean => {
+    if (!canManageUsers) return false;
+    if (target.uid === currentUser.uid) return isAdmin;
+    if (target.role === 'admin') return isSuperAdmin;
+    return true;
+  };
+
+  const canToggleRow = (target: UserAccount): boolean => {
+    if (!canManageUsers) return false;
+    if (target.uid === currentUser.uid) return false;
+    if (target.role === 'admin') return isSuperAdmin;
+    return true;
+  };
+
   const handleConfirmToggle = async () => {
-    if (!confirmToggleTarget || !isAdmin) return;
+    if (!confirmToggleTarget || !canToggleRow(confirmToggleTarget)) return;
     setToggleBusy(true);
     setError(null);
     try {
@@ -169,25 +202,63 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
         { value: 'coach', label: 'المدربون' },
         { value: 'trainee', label: 'المتدربون' },
       ]
-    : isStaff
+    : canManageUsers
       ? [
           { value: 'all', label: 'الكل' },
-          { value: 'trainee', label: 'المتدربون' },
+          { value: 'staff', label: 'الموظفون' },
           { value: 'coach', label: 'المدربون' },
+          { value: 'trainee', label: 'المتدربون' },
         ]
-      : [];
+      : isStaff
+        ? [
+            { value: 'all', label: 'الكل' },
+            { value: 'trainee', label: 'المتدربون' },
+            { value: 'coach', label: 'المدربون' },
+          ]
+        : [];
 
-  const title = isAdmin
+  const title = canManageUsers
     ? 'إدارة الحسابات والصلاحيات'
     : isStaff
       ? 'دليل المتدربين والمدربين'
       : 'المتدربون المعيّنون لك';
 
   const subtitle = isAdmin
-    ? 'إنشاء وتعديل وتعطيل الحسابات وتعيين الأدوار مع بحث شامل في جميع السجلات.'
-    : isStaff
-      ? 'استعراض والبحث الشامل في حسابات المتدربين والمدربين فقط حسب قواعد الأمان.'
-      : 'استعراض المتدربين المرتبطين بك فقط لحماية خصوصية باقي الأعضاء.';
+    ? 'إنشاء وتعديل الحسابات، تعيين القوالب والصلاحيات التفصيلية، مع بحث شامل.'
+    : canManageUsers
+      ? 'إنشاء وتعديل حسابات الموظفين والمدربين والمتدربين ضمن الصلاحيات الممنوحة لك.'
+      : isStaff
+        ? 'استعراض والبحث الشامل في حسابات المتدربين والمدربين فقط حسب قواعد الأمان.'
+        : 'استعراض المتدربين المرتبطين بك فقط لحماية خصوصية باقي الأعضاء.';
+
+  const renderRoleMeta = (u: UserAccount) => {
+    const isRowSuperAdmin = u.role === 'admin' && u.superAdmin === true;
+    const permCount =
+      u.role === 'staff' || u.role === 'coach'
+        ? Object.keys(getEffectivePermissions(u)).length
+        : 0;
+
+    return (
+      <div className="space-y-0.5 min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-zinc-200 font-medium">{ROLE_LABELS_AR[u.role]}</span>
+          {isRowSuperAdmin && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#C9A84C]">
+              <Crown className="w-3 h-3 shrink-0" />
+              <span>مدير النظام</span>
+            </span>
+          )}
+        </div>
+        {(u.role === 'staff' || u.role === 'coach') && (
+          <p className="text-[11px] text-zinc-500 truncate">
+            {u.presetName ? `${u.presetName} · ` : ''}
+            <span className="font-mono-num tabular-nums">{permCount}</span> صلاحية
+            {!u.permissions && u.role === 'staff' ? ' (افتراضية)' : ''}
+          </p>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-5 sm:space-y-6 min-w-0">
@@ -209,6 +280,17 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
           </button>
 
           {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowPresetsModal(true)}
+              className="min-h-[44px] px-3.5 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-[#C9A84C] hover:border-[#C9A84C]/60 inline-flex items-center gap-2 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Shield className="w-4 h-4" />
+              <span>قوالب الصلاحيات</span>
+            </button>
+          )}
+
+          {canManageUsers && (
             <button
               type="button"
               onClick={() => setShowCreateModal(true)}
@@ -279,6 +361,23 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
         </div>
       )}
 
+      {notice && (
+        <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/10 p-3.5 flex items-start justify-between gap-2.5 text-xs sm:text-sm text-emerald-300">
+          <div className="flex items-start gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="break-words min-w-0">{notice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            aria-label="إغلاق الرسالة"
+            className="text-emerald-300/70 hover:text-emerald-200 cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {error && (
         <div className="rounded-lg border border-[#A52A2A] bg-[#A52A2A]/15 p-3.5 flex items-start gap-2.5 text-xs sm:text-sm text-red-200">
           <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0 mt-0.5" />
@@ -312,7 +411,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
                 ? 'لم يتم تعيين أي متدربين لحسابك بعد. يمكن للإدارة ربط المتدربين بك من شاشة الحسابات.'
                 : 'جرّب تغيير عبارة البحث أو أضف حساباً جديداً للبدء.'}
             </p>
-            {isAdmin && !debouncedQuery && (
+            {canManageUsers && !debouncedQuery && (
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
@@ -332,15 +431,17 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
                   <tr className="border-b border-zinc-900 text-xs font-semibold text-zinc-400">
                     <th className="py-3.5 px-5">المستخدم</th>
                     <th className="py-3.5 px-4">الهاتف</th>
-                    <th className="py-3.5 px-4">الصلاحية</th>
+                    <th className="py-3.5 px-4">النوع والصلاحيات</th>
                     <th className="py-3.5 px-4">الحالة</th>
                     <th className="py-3.5 px-4">تاريخ الإنشاء</th>
-                    {isAdmin && <th className="py-3.5 px-5 text-left">إجراءات</th>}
+                    {canManageUsers && <th className="py-3.5 px-5 text-left">إجراءات</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-900/90 text-sm">
                   {users.map((u) => {
                     const isSelf = u.uid === currentUser.uid;
+                    const allowEdit = canModifyRow(u);
+                    const allowToggle = canToggleRow(u);
                     return (
                       <tr key={u.uid} className="hover:bg-zinc-900/40 transition-colors">
                         <td className="py-3.5 px-5">
@@ -375,13 +476,19 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
                         <td className="py-3.5 px-4 font-mono-num text-zinc-300 tabular-nums" dir="ltr">
                           <span className="block text-right">{u.phone}</span>
                         </td>
-                        <td className="py-3.5 px-4 text-zinc-200 font-medium">
-                          {ROLE_LABELS_AR[u.role]}
-                        </td>
+                        <td className="py-3.5 px-4">{renderRoleMeta(u)}</td>
                         <td className="py-3.5 px-4">
-                          <div className="flex items-center gap-2 text-xs font-semibold">
-                            <span className={u.active ? 'text-emerald-400' : 'text-[#e05252]'}>
-                              {u.active ? 'نشط' : 'معطّل'}
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                            <span
+                              className={
+                                u.archived
+                                  ? 'text-zinc-400'
+                                  : u.active
+                                    ? 'text-emerald-400'
+                                    : 'text-[#e05252]'
+                              }
+                            >
+                              {u.archived ? 'مؤرشف' : u.active ? 'نشط' : 'معطّل'}
                             </span>
                             {u.mustChangePassword && (
                               <>
@@ -394,26 +501,30 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
                         <td className="py-3.5 px-4 text-xs text-zinc-400 tabular-nums">
                           {formatCairoDate(u.createdAt)}
                         </td>
-                        {isAdmin && (
+                        {canManageUsers && (
                           <td className="py-3.5 px-5">
                             <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setEditingUser(u)}
-                                title="تعديل البيانات"
-                                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
-                              >
-                                <Edit3 className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setPasswordTarget(u)}
-                                title="إدارة كلمة المرور"
-                                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-[#C9A84C] hover:bg-zinc-800 transition-colors cursor-pointer"
-                              >
-                                <KeyRound className="w-4 h-4" />
-                              </button>
-                              {!isSelf && (
+                              {allowEdit && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingUser(u)}
+                                  title="تعديل البيانات والصلاحيات"
+                                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                                >
+                                  <Edit3 className="w-4 h-4" />
+                                </button>
+                              )}
+                              {isAdmin && (u.role !== 'admin' || isSuperAdmin) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPasswordTarget(u)}
+                                  title="إدارة كلمة المرور"
+                                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-[#C9A84C] hover:bg-zinc-800 transition-colors cursor-pointer"
+                                >
+                                  <KeyRound className="w-4 h-4" />
+                                </button>
+                              )}
+                              {allowToggle && (
                                 <button
                                   type="button"
                                   onClick={() => setConfirmToggleTarget(u)}
@@ -431,6 +542,17 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
                                   )}
                                 </button>
                               )}
+                              {canArchiveUserAccount(currentUser, u) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setArchiveTarget(u)}
+                                  title="نقل لسلة المحذوفات"
+                                  aria-label={`أرشفة ${u.fullName}`}
+                                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-[#e05252] hover:bg-[#A52A2A]/15 transition-colors cursor-pointer"
+                                >
+                                  <Archive className="w-4 h-4" />
+                                </button>
+                              )}
                             </div>
                           </td>
                         )}
@@ -441,10 +563,12 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
               </table>
             </div>
 
-            {/* Cards below lg (< 1024px): 1 col on Fold/Phones, 2 cols on Tablets/Fold-open */}
+            {/* Cards below lg (< 1024px) */}
             <div className="lg:hidden grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-3 sm:p-3">
               {users.map((u) => {
                 const isSelf = u.uid === currentUser.uid;
+                const allowEdit = canModifyRow(u);
+                const allowToggle = canToggleRow(u);
                 return (
                   <div
                     key={u.uid}
@@ -480,16 +604,20 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
                       </div>
                       <span
                         className={`text-xs font-semibold shrink-0 ${
-                          u.active ? 'text-emerald-400' : 'text-[#e05252]'
+                          u.archived
+                            ? 'text-zinc-400'
+                            : u.active
+                              ? 'text-emerald-400'
+                              : 'text-[#e05252]'
                         }`}
                       >
-                        {u.active ? 'نشط' : 'معطّل'}
+                        {u.archived ? 'مؤرشف' : u.active ? 'نشط' : 'معطّل'}
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
-                      <span>{ROLE_LABELS_AR[u.role]}</span>
-                      <span dir="ltr" className="font-mono-num text-zinc-300 tabular-nums">
+                    <div className="flex flex-wrap items-start justify-between gap-2 text-xs text-zinc-400">
+                      {renderRoleMeta(u)}
+                      <span dir="ltr" className="font-mono-num text-zinc-300 tabular-nums shrink-0">
                         {u.phone}
                       </span>
                     </div>
@@ -500,23 +628,27 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
                       </p>
                     )}
 
-                    {isAdmin && (
+                    {(allowEdit || allowToggle || (isAdmin && (u.role !== 'admin' || isSuperAdmin))) && (
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setEditingUser(u)}
-                          className="flex-1 min-w-[72px] min-h-[40px] rounded-lg border border-zinc-800 text-xs font-semibold text-zinc-200 hover:bg-zinc-900 cursor-pointer"
-                        >
-                          تعديل
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPasswordTarget(u)}
-                          className="flex-1 min-w-[78px] min-h-[40px] rounded-lg border border-zinc-800 text-xs font-semibold text-[#C9A84C] hover:bg-zinc-900 cursor-pointer"
-                        >
-                          كلمة المرور
-                        </button>
-                        {!isSelf && (
+                        {allowEdit && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingUser(u)}
+                            className="flex-1 min-w-[72px] min-h-[40px] rounded-lg border border-zinc-800 text-xs font-semibold text-zinc-200 hover:bg-zinc-900 cursor-pointer"
+                          >
+                            تعديل
+                          </button>
+                        )}
+                        {isAdmin && (u.role !== 'admin' || isSuperAdmin) && (
+                          <button
+                            type="button"
+                            onClick={() => setPasswordTarget(u)}
+                            className="flex-1 min-w-[78px] min-h-[40px] rounded-lg border border-zinc-800 text-xs font-semibold text-[#C9A84C] hover:bg-zinc-900 cursor-pointer"
+                          >
+                            كلمة المرور
+                          </button>
+                        )}
+                        {allowToggle && (
                           <button
                             type="button"
                             onClick={() => setConfirmToggleTarget(u)}
@@ -527,6 +659,16 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
                             }`}
                           >
                             {u.active ? 'تعطيل' : 'تفعيل'}
+                          </button>
+                        )}
+                        {canArchiveUserAccount(currentUser, u) && (
+                          <button
+                            type="button"
+                            onClick={() => setArchiveTarget(u)}
+                            className="min-h-[40px] px-3 rounded-lg border border-zinc-800 text-xs font-semibold text-zinc-300 hover:border-[#A52A2A]/60 hover:text-[#e05252] inline-flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
+                            <span>أرشفة</span>
                           </button>
                         )}
                       </div>
@@ -553,7 +695,7 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
       </div>
 
       {/* Create / Edit Modal */}
-      {(showCreateModal || editingUser) && isAdmin && (
+      {(showCreateModal || editingUser) && canManageUsers && (
         <AccountModal
           adminProfile={currentUser}
           editingUser={editingUser}
@@ -568,6 +710,15 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
         />
       )}
 
+      {/* Role Presets Manager Modal */}
+      {showPresetsModal && isAdmin && (
+        <RolePresetsModal
+          adminProfile={currentUser}
+          onClose={() => setShowPresetsModal(false)}
+          onChanged={handleRefresh}
+        />
+      )}
+
       {/* Password Management Modal */}
       {passwordTarget && isAdmin && (
         <AdminPasswordModal
@@ -578,8 +729,8 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
         />
       )}
 
-      {/* Disable / Re-enable Confirmation Modal (scrolls from top on short screens) */}
-      {confirmToggleTarget && isAdmin && (
+      {/* Disable / Re-enable Confirmation Modal */}
+      {confirmToggleTarget && canToggleRow(confirmToggleTarget) && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm p-3 sm:p-4 pt-safe pb-safe">
           <div className="min-h-full flex items-start justify-center py-4 sm:py-10">
             <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#0b0b0d] p-5 sm:p-6 space-y-5">
@@ -627,6 +778,30 @@ export const UsersManagementView: React.FC<UsersManagementViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {archiveTarget && (
+        <ArchiveReasonModal
+          title="أرشفة الحساب"
+          targetName={`${archiveTarget.fullName} (${ROLE_LABELS_AR[archiveTarget.role]})`}
+          description="سيتم إيقاف تسجيل دخول هذا الحساب فوراً وحذف مفاتيح الدخول من الفهرس ونقله إلى سلة المحذوفات لمدة 30 يوماً، مع إمكانية الاسترجاع في أي وقت دون فقدان أي سجلات تاريخية."
+          busy={archiveBusy}
+          onClose={() => {
+            if (!archiveBusy) setArchiveTarget(null);
+          }}
+          onConfirm={async (reason) => {
+            setArchiveBusy(true);
+            try {
+              await archiveUserAccount(currentUser, archiveTarget, reason);
+              setUsers((prev) => prev.filter((item) => item.uid !== archiveTarget.uid));
+              setNotice(`تم نقل حساب "${archiveTarget.fullName}" إلى سلة المحذوفات.`);
+              setArchiveTarget(null);
+              onDataChanged?.();
+            } finally {
+              setArchiveBusy(false);
+            }
+          }}
+        />
       )}
     </div>
   );

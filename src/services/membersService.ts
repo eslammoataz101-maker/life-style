@@ -98,6 +98,7 @@ function matchesMemberFilters(
     coachId?: string;
   }
 ): boolean {
+  if (member.archived === true) return false;
   if (viewer.role === 'coach' && member.assignedCoachId !== getCoachIdForUser(viewer)) return false;
   if (viewer.role === 'trainee' && member.id !== getMemberIdForUser(viewer) && member.userUid !== viewer.uid) {
     return false;
@@ -249,7 +250,7 @@ export async function listMembersPaginated(
     const snap = await getDocs(query(collection(db, 'members'), ...constraints));
     const hasMore = snap.docs.length > pageSize;
     const sliced = hasMore ? snap.docs.slice(0, pageSize) : snap.docs;
-    const items = sliced.map(mapMemberDoc);
+    const items = sliced.map(mapMemberDoc).filter((m) => m.archived !== true);
 
     if (viewer.role === 'coach' || statusFilter !== 'all' || sportId || coachId) {
       items.sort((a, b) => a.fullName.localeCompare(b.fullName, 'ar'));

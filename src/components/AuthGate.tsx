@@ -152,13 +152,14 @@ export const FirstRunSetupScreen: React.FC = () => {
 
   return (
     <div className="min-h-dvh bg-black text-white grid grid-cols-1 lg:grid-cols-12 items-stretch">
-      <div className="lg:col-span-5 flex flex-col justify-between p-4 min-[360px]:p-6 sm:p-10 pt-safe pb-safe px-safe bg-black min-w-0">
-        <div className="flex items-center justify-between gap-2 lg:hidden pb-4 border-b border-zinc-900">
-          <BrandLogo size="sm" />
-          <PWAInstallButton compact />
-        </div>
+      <div className="lg:col-span-5 flex flex-col lg:justify-between p-4 min-[360px]:p-5 sm:p-8 lg:p-10 pt-safe pb-safe px-safe bg-black min-w-0">
+        <div className="w-full max-w-md mx-auto flex flex-col space-y-5 lg:my-auto min-w-0">
+          <div className="flex items-center justify-between gap-2 lg:hidden pb-3 border-b border-zinc-900">
+            <BrandLogo size="sm" />
+            <PWAInstallButton compact />
+          </div>
 
-        <div className="my-auto py-6 sm:py-8 w-full max-w-md mx-auto space-y-5 min-w-0">
+          <div className="space-y-5 min-w-0">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#C9A84C]">
               <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -330,9 +331,10 @@ export const FirstRunSetupScreen: React.FC = () => {
               <span>{submitting ? 'جارٍ تهيئة النظام...' : 'إنشاء المدير الأول وتفعيل النظام'}</span>
             </button>
           </form>
+          </div>
         </div>
 
-        <p className="text-xs text-zinc-500 text-center lg:text-right pt-4">
+        <p className="text-xs text-zinc-500 text-center lg:text-right pt-6 lg:pt-4 w-full max-w-md mx-auto lg:max-w-none">
           LIFE STYLE GYM · جميع الحقوق محفوظة
         </p>
       </div>
@@ -413,13 +415,14 @@ export const LoginScreen: React.FC = () => {
 
   return (
     <div className="min-h-dvh bg-black text-white grid grid-cols-1 lg:grid-cols-12 items-stretch">
-      <div className="lg:col-span-5 flex flex-col justify-between p-4 min-[360px]:p-6 sm:p-10 pt-safe pb-safe px-safe bg-black min-w-0">
-        <div className="flex items-center justify-between gap-2 lg:hidden pb-4 border-b border-zinc-900">
-          <BrandLogo size="sm" />
-          <PWAInstallButton compact />
-        </div>
+      <div className="lg:col-span-5 flex flex-col lg:justify-between p-4 min-[360px]:p-5 sm:p-8 lg:p-10 pt-safe pb-safe px-safe bg-black min-w-0">
+        <div className="w-full max-w-md mx-auto space-y-5 lg:my-auto min-w-0">
+          <div className="flex items-center justify-between gap-2 lg:hidden pb-3 border-b border-zinc-900">
+            <BrandLogo size="sm" />
+            <PWAInstallButton compact />
+          </div>
 
-        <div className="my-auto py-6 sm:py-10 w-full max-w-md mx-auto space-y-6 min-w-0">
+          <div className="space-y-5 min-w-0">
           <div className="space-y-2.5">
             <div className="hidden lg:block pb-1">
               <BrandLogo size="lg" fullEmblem />
@@ -576,12 +579,13 @@ export const LoginScreen: React.FC = () => {
             </button>
           </div>
 
-          <div className="pt-4 border-t border-zinc-900 text-xs text-zinc-500 leading-relaxed">
+          <div className="pt-3 border-t border-zinc-900 text-xs text-zinc-500 leading-relaxed">
             التسجيل الذاتي مغلق لحماية بيانات الأعضاء. يتم إنشاء جميع الحسابات حصرياً من خلال إدارة النادي.
+          </div>
           </div>
         </div>
 
-        <p className="text-xs text-zinc-500 text-center lg:text-right pt-4">
+        <p className="text-xs text-zinc-500 text-center lg:text-right pt-5 lg:pt-4 w-full max-w-md mx-auto lg:max-w-none">
           LIFE STYLE GYM · القاهرة، مصر
         </p>
       </div>

@@ -7,6 +7,7 @@ import {
 } from './components/AuthGate';
 import { BottomNav } from './components/BottomNav';
 import { BrandLogo } from './components/BrandLogo';
+import { DesktopSiteBanner } from './components/DesktopSiteBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GlobalSearchSheet } from './components/GlobalSearchSheet';
 import { HeaderAvatarMenu } from './components/HeaderAvatarMenu';
@@ -24,6 +25,7 @@ import {
   parseRouteFromLocation,
   saveLastVisitedRoute,
 } from './config/navigation';
+import { hasPermission } from './config/permissions';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { subscribeNewJoinRequestsCount } from './services/joinRequestsService';
 import { subscribeMyUnreadNotificationCount } from './services/notificationsService';
@@ -85,6 +87,9 @@ const UsersManagementView = lazy(() =>
 );
 const AuditLogView = lazy(() =>
   import('./components/AuditLogView').then((m) => ({ default: m.AuditLogView }))
+);
+const RecycleBinView = lazy(() =>
+  import('./components/RecycleBinView').then((m) => ({ default: m.RecycleBinView }))
 );
 const SettingsView = lazy(() =>
   import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
@@ -169,9 +174,9 @@ const WorkspaceShell: React.FC = () => {
     const fromStorage = loadLastVisitedRoute(userProfile.uid);
 
     let initial: AppRouteId = 'overview';
-    if (fromHash && isRouteAllowed(fromHash, userProfile.role)) {
+    if (fromHash && isRouteAllowed(fromHash, userProfile.role, undefined, userProfile)) {
       initial = fromHash === 'more' && isWide ? 'overview' : fromHash;
-    } else if (fromStorage && isRouteAllowed(fromStorage, userProfile.role)) {
+    } else if (fromStorage && isRouteAllowed(fromStorage, userProfile.role, undefined, userProfile)) {
       initial = fromStorage === 'more' && isWide ? 'overview' : fromStorage;
     }
 
@@ -192,7 +197,7 @@ const WorkspaceShell: React.FC = () => {
         setActiveTab('overview');
         return;
       }
-      if (!isRouteAllowed(parsed, userProfile.role)) {
+      if (!isRouteAllowed(parsed, userProfile.role, undefined, userProfile)) {
         setActiveTab('overview');
         return;
       }
@@ -231,7 +236,9 @@ const WorkspaceShell: React.FC = () => {
   const navigateTo = useCallback(
     (tab: AppRouteId) => {
       if (!userProfile) return;
-      const target: AppRouteId = isRouteAllowed(tab, userProfile.role) ? tab : 'overview';
+      const target: AppRouteId = isRouteAllowed(tab, userProfile.role, undefined, userProfile)
+        ? tab
+        : 'overview';
       setActiveTab(target);
       if (target !== 'more') {
         setLastContentTab(target);
@@ -316,7 +323,7 @@ const WorkspaceShell: React.FC = () => {
     return <ForcedPasswordChangeScreen />;
   }
 
-  const safeTab: AppRouteId = isRouteAllowed(activeTab, userProfile.role)
+  const safeTab: AppRouteId = isRouteAllowed(activeTab, userProfile.role, undefined, userProfile)
     ? activeTab
     : 'overview';
   const activeRouteCfg = getRouteConfig(safeTab);
@@ -435,6 +442,7 @@ const WorkspaceShell: React.FC = () => {
                 <div className="md:hidden">
                   <MoreView
                     role={userProfile.role}
+                    userProfile={userProfile}
                     currentContentTab={lastContentTab}
                     badges={badges}
                     onNavigate={navigateTo}
@@ -457,7 +465,7 @@ const WorkspaceShell: React.FC = () => {
                 />
               )}
               {safeTab === 'joinRequests' &&
-                (userProfile.role === 'admin' || userProfile.role === 'staff') && (
+                hasPermission(userProfile, 'joinRequests.manage') && (
                   <JoinRequestsView
                     currentUser={userProfile}
                     settings={settings}
@@ -478,21 +486,21 @@ const WorkspaceShell: React.FC = () => {
                 />
               )}
               {safeTab === 'finance' &&
-                (userProfile.role === 'admin' || userProfile.role === 'staff') && (
+                isRouteAllowed('finance', userProfile.role, undefined, userProfile) && (
                   <FinanceView currentUser={userProfile} settings={settings} />
                 )}
               {safeTab === 'earnings' && userProfile.role === 'coach' && (
                 <CoachEarningsView currentUser={userProfile} settings={settings} />
               )}
               {safeTab === 'coaches' &&
-                (userProfile.role === 'admin' || userProfile.role === 'staff') && (
+                isRouteAllowed('coaches', userProfile.role, undefined, userProfile) && (
                   <CoachesView
                     currentUser={userProfile}
                     onDataChanged={() => setSummaryVersion((v) => v + 1)}
                   />
                 )}
               {safeTab === 'reports' &&
-                (userProfile.role === 'admin' || userProfile.role === 'staff') && (
+                isRouteAllowed('reports', userProfile.role, undefined, userProfile) && (
                   <ReportsView currentUser={userProfile} />
                 )}
               {safeTab === 'exercises' && <ExerciseLibraryView currentUser={userProfile} />}
@@ -505,15 +513,23 @@ const WorkspaceShell: React.FC = () => {
               )}
               {safeTab === 'sports' && <SportsView currentUser={userProfile} />}
               {safeTab === 'plans' && <PlansView currentUser={userProfile} />}
-              {safeTab === 'users' && userProfile.role !== 'trainee' && (
-                <UsersManagementView
-                  currentUser={userProfile}
-                  onDataChanged={() => setSummaryVersion((v) => v + 1)}
-                />
+              {safeTab === 'users' &&
+                userProfile.role !== 'trainee' &&
+                isRouteAllowed('users', userProfile.role, undefined, userProfile) && (
+                  <UsersManagementView
+                    currentUser={userProfile}
+                    onDataChanged={() => setSummaryVersion((v) => v + 1)}
+                  />
+                )}
+              {safeTab === 'audit' && hasPermission(userProfile, 'audit.view') && (
+                <AuditLogView />
               )}
-              {safeTab === 'audit' && userProfile.role === 'admin' && <AuditLogView />}
-              {safeTab === 'settings' && userProfile.role === 'admin' && (
-                <SettingsView adminProfile={userProfile} />
+              {safeTab === 'recycleBin' &&
+                isRouteAllowed('recycleBin', userProfile.role, undefined, userProfile) && (
+                  <RecycleBinView currentUser={userProfile} />
+                )}
+              {safeTab === 'settings' && hasPermission(userProfile, 'settings.manage') && (
+                <SettingsView adminProfile={userProfile} onNavigate={navigateTo} />
               )}
               {safeTab === 'notifications' && (
                 <NotificationsView currentUser={userProfile} onNavigate={navigateTo} />
@@ -524,9 +540,10 @@ const WorkspaceShell: React.FC = () => {
         </main>
       </div>
 
-      {/* Mobile (< md) Equal-Width 5-Item Bottom Navigation */}
+      {/* Mobile (< md) Equal-Width Bottom Navigation */}
       <BottomNav
         role={userProfile.role}
+        userProfile={userProfile}
         activeTab={safeTab}
         badges={badges}
         onNavigate={navigateTo}
@@ -548,6 +565,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AuthProvider>
+        <DesktopSiteBanner />
         <WorkspaceShell />
         <OfflineBanner />
       </AuthProvider>

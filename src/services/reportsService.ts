@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type { UserAccount } from '../types/auth';
+import { hasPermission } from '../config/permissions';
 import {
   EXPENSE_CATEGORY_LABELS_AR,
   OTHER_INCOME_CATEGORY_LABELS_AR,
@@ -320,7 +321,7 @@ export async function loadReportsDashboard(
   if (viewer.role !== 'admin' && viewer.role !== 'staff') {
     throw new Error('عرض التقارير متاح لمدير النظام وموظف الاستقبال فقط.');
   }
-  const isAdmin = viewer.role === 'admin';
+  const isAdmin = viewer.role === 'admin' || hasPermission(viewer, 'reports.financial');
   const todayKey = getCairoTodayKey();
 
   const startMonth = startDate.slice(0, 7);
