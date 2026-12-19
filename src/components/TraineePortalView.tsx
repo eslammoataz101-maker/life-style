@@ -278,114 +278,117 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
 
   if (loading && !data) {
     return (
-      <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-white/10 bg-[#0D0D0D] py-20 text-sm text-zinc-400">
-        <Loader2 className="h-5 w-5 animate-spin text-[#C9A84C]" />
-        جاري تحميل بوابتك التدريبية...
+      <div className="space-y-6 animate-pulse">
+        <div className="flex items-center gap-3">
+          <div className="h-12 w-12 rounded-xl bg-zinc-900 shrink-0" />
+          <div className="space-y-2 flex-1">
+            <div className="h-3 w-28 rounded bg-zinc-900" />
+            <div className="h-6 w-48 rounded bg-zinc-900" />
+          </div>
+        </div>
+        <div className="h-14 w-full rounded-xl bg-zinc-900" />
+        <div className="h-36 w-full rounded-xl bg-[#0b0b0d] border border-zinc-800/80" />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-24 rounded-xl bg-[#0b0b0d] border border-zinc-800/80" />
+          ))}
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-5">
-      {/* Hero Greeting & Instant Check-In / Check-Out & Personal QR CTAs */}
-      <div className="rounded-2xl border border-[#C9A84C]/35 bg-gradient-to-br from-[#C9A84C]/15 via-[#0B0B0D] to-[#08080A] p-4 sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3.5 min-w-0">
+    <div className="space-y-6">
+      {/* Clean Greeting & Big Check-In / Check-Out Primary CTA */}
+      <header className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             {userProfile.photoUrl ? (
               <img
                 src={userProfile.photoUrl}
                 alt={userProfile.fullName}
                 referrerPolicy="no-referrer"
-                className="h-14 w-14 shrink-0 rounded-2xl border-2 border-[#C9A84C]/60 object-cover"
+                className="h-12 w-12 shrink-0 rounded-xl object-cover border border-zinc-800"
               />
             ) : (
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-[#C9A84C]/40 bg-black text-xl font-black text-[#C9A84C]">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-lg font-bold text-[#C9A84C]">
                 {userProfile.fullName.slice(0, 1)}
               </div>
             )}
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-[#C9A84C]">{gymName} · بوابة المتدرب</p>
-              <h1 className="truncate text-lg font-black text-white sm:text-2xl">
-                أهلاً كابتن {userProfile.fullName}
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs font-medium text-zinc-400 truncate">{gymName}</p>
+              <h1 className="truncate text-lg sm:text-2xl font-bold text-white leading-tight">
+                أهلاً، {userProfile.fullName}
               </h1>
-              <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-bold">
-                <span className={getSubscriptionStatusColor(liveStatus)}>
-                  حالة الاشتراك: {SUBSCRIPTION_STATUS_LABELS_AR[liveStatus]}
-                </span>
-                {isInsideNow ? (
-                  <span className="inline-flex items-center gap-1 text-sky-300">
-                    <span aria-hidden="true">·</span>
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    متواجد الآن داخل الصالة
-                  </span>
-                ) : (
-                  data?.checkedInToday && (
-                    <span className="inline-flex items-center gap-1 text-emerald-300">
-                      <span aria-hidden="true">·</span>
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      مسجّل حضور اليوم
-                    </span>
-                  )
-                )}
-              </div>
+              {(isInsideNow || data?.checkedInToday) && (
+                <p
+                  className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                    isInsideNow ? 'text-sky-300' : 'text-emerald-400'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>{isInsideNow ? 'متواجد الآن داخل الصالة' : 'تم تسجيل حضورك اليوم'}</span>
+                </p>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setShowScanner((v) => !v);
-                if (!showScanner) setShowPersonalQr(false);
-              }}
-              className={`inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-extrabold transition sm:flex-none whitespace-nowrap cursor-pointer ${
-                isInsideNow
-                  ? 'bg-sky-400 text-black hover:bg-sky-300'
-                  : 'bg-[#C9A84C] text-black hover:bg-[#d8b95c]'
-              }`}
-            >
-              {isInsideNow ? <LogOut className="h-4 w-4 shrink-0" /> : <QrCode className="h-4 w-4 shrink-0" />}
-              <span>
-                {showScanner
-                  ? 'إخفاء الماسح'
-                  : isInsideNow
-                    ? 'تسجيل انصراف (QR)'
-                    : 'تسجيل حضور'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setShowPersonalQr((v) => !v);
-                if (!showPersonalQr) setShowScanner(false);
-              }}
-              className={`inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition whitespace-nowrap cursor-pointer ${
-                showPersonalQr
-                  ? 'border-[#C9A84C] bg-[#C9A84C]/15 text-[#C9A84C]'
-                  : 'border-white/15 bg-black text-zinc-200 hover:border-[#C9A84C]'
-              }`}
-            >
-              <QrCode className="h-4 w-4 shrink-0" />
-              <span>بطاقتي (QR)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void fetchPortal()}
-              aria-label="تحديث البيانات"
-              className="flex min-h-[46px] min-w-[46px] items-center justify-center rounded-xl border border-white/15 bg-black text-zinc-300 hover:text-white cursor-pointer"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void fetchPortal()}
+            aria-label="تحديث البيانات"
+            title="تحديث البيانات"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-800/80 bg-[#0b0b0d] text-zinc-300 hover:border-zinc-700 hover:text-white cursor-pointer"
+          >
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
-      </div>
 
-      {/* Portal Segmented Navigation */}
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setShowScanner((v) => !v);
+              if (!showScanner) setShowPersonalQr(false);
+            }}
+            className={`inline-flex min-h-[52px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold transition-colors active:scale-[0.99] cursor-pointer ${
+              isInsideNow
+                ? 'bg-sky-400 text-black hover:bg-sky-300'
+                : 'bg-[#C9A84C] text-black hover:bg-[#d8ba63]'
+            }`}
+          >
+            {isInsideNow ? <LogOut className="h-5 w-5 shrink-0" /> : <QrCode className="h-5 w-5 shrink-0" />}
+            <span>
+              {showScanner
+                ? 'إخفاء الماسح'
+                : isInsideNow
+                  ? 'تسجيل انصراف'
+                  : 'تسجيل حضور'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowPersonalQr((v) => !v);
+              if (!showPersonalQr) setShowScanner(false);
+            }}
+            className={`inline-flex min-h-[52px] items-center justify-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              showPersonalQr
+                ? 'border-[#C9A84C]/60 bg-[#C9A84C]/12 text-[#C9A84C]'
+                : 'border-zinc-800/80 bg-[#0b0b0d] text-zinc-200 hover:border-zinc-700 hover:text-white'
+            }`}
+          >
+            <QrCode className="h-4 w-4 shrink-0" />
+            <span>بطاقتي</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Clean Underline Sub-Navigation */}
       <nav
         aria-label="أقسام بوابة المتدرب"
-        className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-white/10 bg-[#0B0B0D] p-1.5"
+        className="flex items-center gap-1 overflow-x-auto border-b border-zinc-800/80"
       >
         {PORTAL_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -395,22 +398,23 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveSubTab(tab.id)}
-              className={`inline-flex min-h-[42px] items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-extrabold transition whitespace-nowrap shrink-0 cursor-pointer ${
-                isActive
-                  ? 'bg-[#C9A84C] text-black'
-                  : 'text-zinc-300 hover:bg-white/5 hover:text-white'
+              aria-current={isActive ? 'page' : undefined}
+              className={`relative inline-flex min-h-[44px] items-center gap-1.5 px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                isActive ? 'text-[#C9A84C]' : 'text-zinc-400 hover:text-zinc-100'
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" />
               <span>{tab.label}</span>
               {tab.id === 'subscription' && dueInstallmentsCount > 0 && (
-                <span
-                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
-                    isActive ? 'bg-black/20 text-black' : 'bg-[#A52A2A]/25 text-red-200'
-                  }`}
-                >
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#A52A2A] text-white text-[10px] font-bold inline-flex items-center justify-center tabular-nums">
                   {dueInstallmentsCount}
                 </span>
+              )}
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 inset-x-1 h-[2px] rounded-t-full bg-[#C9A84C]"
+                />
               )}
             </button>
           );
@@ -418,14 +422,14 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
       </nav>
 
       {toast && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs sm:text-sm font-bold text-emerald-300">
-          <CheckCircle2 className="h-5 w-5 shrink-0" />
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-sm font-medium text-emerald-300">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{toast}</span>
         </div>
       )}
 
       {error && (
-        <div className="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs sm:text-sm text-red-300">
+        <div className="rounded-xl border border-[#A52A2A]/60 bg-[#A52A2A]/10 px-4 py-3 text-sm text-red-200">
           {error}
         </div>
       )}
@@ -468,210 +472,153 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
 
       {/* ================= TAB: HOME ================= */}
       {activeSubTab === 'home' && (
-        <div className="space-y-5">
-          {/* Targeted Announcements */}
+        <div className="space-y-6">
+          {/* Targeted Announcements (auto-hides when empty) */}
           <AnnouncementsBanner
             currentUser={userProfile}
             memberSportIds={member?.sportIds}
             onNavigate={onNavigate}
           />
 
-          {/* Subscription Detailed Summary Card */}
-          <div className="rounded-2xl border border-[#C9A84C]/30 bg-[#0D0D0D] p-4 sm:p-5 space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-3">
-              <div>
-                <p className="text-xs text-zinc-400">بطاقة الاشتراك الحالي</p>
-                <h2 className="text-base sm:text-lg font-black text-white mt-0.5">
+          {/* Alerts (only when debt due or voucher expiring) */}
+          {(remainingBalanceEgp > 0 || expiringSoonVouchers.length > 0) && (
+            <div className="space-y-2.5">
+              {remainingBalanceEgp > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('subscription')}
+                  className="w-full text-right flex items-center justify-between gap-3 rounded-xl border border-[#A52A2A]/50 bg-[#A52A2A]/10 px-4 py-3 text-sm text-red-100 hover:bg-[#A52A2A]/15 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-[#e05252]" />
+                    <span className="leading-snug">
+                      رصيد متبقٍ على اشتراكك:{' '}
+                      <strong className="font-bold tabular-nums">{formatEGP(remainingBalanceEgp)}</strong>
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold text-zinc-200 shrink-0">التفاصيل ←</span>
+                </button>
+              )}
+
+              {expiringSoonVouchers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('rewards')}
+                  className="w-full text-right flex items-center justify-between gap-3 rounded-xl border border-[#C9A84C]/35 bg-[#C9A84C]/10 px-4 py-3 text-sm text-zinc-100 hover:bg-[#C9A84C]/15 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Ticket className="h-4 w-4 shrink-0 text-[#C9A84C]" />
+                    <span className="leading-snug truncate">
+                      لديك {expiringSoonVouchers.length} قسيمة توشك على الانتهاء ({expiringSoonVouchers[0].rewardName})
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold text-[#C9A84C] shrink-0">قسائمي ←</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Subscription Card */}
+          <section className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-800/60 pb-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-xs text-zinc-400">اشتراكي الحالي</p>
+                <h2 className="text-base sm:text-lg font-bold text-white leading-snug">
                   {sub ? sub.planName : 'لا يوجد اشتراك نشط حالياً'}
                 </h2>
-                <p className="text-xs text-[#C9A84C] font-semibold mt-0.5">
-                  النشاط: {resolvedSportsText}
-                </p>
+                <p className="text-xs text-zinc-400">{resolvedSportsText}</p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={`text-xs font-extrabold ${getSubscriptionStatusColor(liveStatus)}`}>
+              <div className="flex items-center gap-3 shrink-0">
+                <span className={`text-xs font-bold ${getSubscriptionStatusColor(liveStatus)}`}>
                   {SUBSCRIPTION_STATUS_LABELS_AR[liveStatus]}
                 </span>
                 <button
                   type="button"
                   onClick={() => setActiveSubTab('subscription')}
-                  className="min-h-[36px] rounded-lg border border-white/15 bg-black px-3 text-xs font-bold text-[#C9A84C] hover:border-[#C9A84C] cursor-pointer whitespace-nowrap"
+                  className="text-xs font-semibold text-[#C9A84C] hover:underline cursor-pointer whitespace-nowrap"
                 >
-                  الفواتير والأقساط ←
+                  الفواتير ←
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
-              <div>
-                <p className="text-zinc-500">المتبقي</p>
-                <p className="mt-0.5 text-sm sm:text-base font-extrabold text-white tabular-nums">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+              <div className="space-y-0.5">
+                <p className="text-xs text-zinc-400">المتبقي</p>
+                <p className="text-sm font-bold text-white tabular-nums">
                   {sub
                     ? sub.type === 'sessions'
-                      ? `${remainingSessions} من ${sub.totalSessions} حصة`
+                      ? `${remainingSessions} / ${sub.totalSessions} حصة`
                       : `${daysLeft} يوم`
                     : '—'}
                 </p>
               </div>
-              <div>
-                <p className="text-zinc-500">تاريخ الانتهاء</p>
-                <p className="mt-0.5 text-sm sm:text-base font-extrabold text-white font-mono-num" dir="ltr">
+              <div className="space-y-0.5">
+                <p className="text-xs text-zinc-400">تاريخ الانتهاء</p>
+                <p className="text-sm font-bold text-white font-mono-num" dir="ltr">
                   {sub ? sub.endDate : '—'}
                 </p>
               </div>
-              <div>
-                <p className="text-zinc-500">الرصيد المتبقي / المديونية</p>
+              <div className="space-y-0.5">
+                <p className="text-xs text-zinc-400">الرصيد المتبقي</p>
                 <p
-                  className={`mt-0.5 text-sm sm:text-base font-extrabold tabular-nums ${
+                  className={`text-sm font-bold tabular-nums ${
                     remainingBalanceEgp > 0 ? 'text-[#e05252]' : 'text-emerald-400'
                   }`}
                 >
-                  {remainingBalanceEgp > 0 ? formatEGP(remainingBalanceEgp) : 'مسدّد بالكامل'}
+                  {remainingBalanceEgp > 0 ? formatEGP(remainingBalanceEgp) : 'مسدّد'}
                 </p>
               </div>
-              <div>
-                <p className="text-zinc-500">المدرب المعيّن</p>
-                <p className="mt-0.5 text-sm sm:text-base font-extrabold text-white truncate">
-                  {member?.assignedCoachName || 'غير معيّن بعد'}
+              <div className="space-y-0.5">
+                <p className="text-xs text-zinc-400">المدرب</p>
+                <p className="text-sm font-bold text-white truncate">
+                  {member?.assignedCoachName || 'غير معيّن'}
                 </p>
               </div>
             </div>
-          </div>
+          </section>
 
-          {/* Debt Alert if any */}
-          {remainingBalanceEgp > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-bold text-amber-200 sm:text-sm">
-              <div className="flex items-center gap-2.5">
-                <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400" />
-                <span>
-                  يوجد رصيد متبقي على اشتراكك بقيمة{' '}
-                  <strong className="text-white">{formatEGP(remainingBalanceEgp)}</strong> — يمكنك
-                  مراجعة جدول الأقساط أو السداد في الاستقبال.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveSubTab('subscription')}
-                className="text-xs font-extrabold text-[#C9A84C] hover:underline cursor-pointer"
-              >
-                تفاصيل الأقساط ←
-              </button>
-            </div>
-          )}
-
-          {/* Expiring Voucher Alert */}
-          {expiringSoonVouchers.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs font-bold text-amber-200 sm:text-sm">
-              <div className="flex items-center gap-2.5">
-                <Ticket className="h-5 w-5 shrink-0 text-amber-400" />
-                <span>
-                  تنبيه: لديك{' '}
-                  <strong className="text-white">{expiringSoonVouchers.length}</strong> قسيمة مكافأة
-                  توشك على الانتهاء خلال 3 أيام (أبرزها {expiringSoonVouchers[0].rewardName} · كود{' '}
-                  <span className="font-mono-num text-[#C9A84C]" dir="ltr">
-                    {expiringSoonVouchers[0].code}
-                  </span>
-                  ).
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('rewards')}
-                className="text-xs font-extrabold text-[#C9A84C] hover:underline cursor-pointer"
-              >
-                عرض قسائمي ←
-              </button>
-            </div>
-          )}
-
-          {/* Points & Loyalty Level Summary Card on Home */}
-          <section
-            className={`rounded-2xl border ${homeLevelStyle.borderClass} bg-gradient-to-br ${homeLevelStyle.glowClass} p-4 sm:p-5 space-y-3`}
-          >
+          {/* Points & Level Card */}
+          <section className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${homeLevelStyle.borderClass} bg-black/70`}
-                >
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-900">
                   <Crown className={`h-5 w-5 ${homeLevelStyle.accentText}`} />
                 </div>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-sm sm:text-base font-black text-white">
-                      نقاط الولاء · المستوى {homeLevelProgress.currentLabelAr}
-                    </h2>
-                    <span
-                      className={`rounded-lg border px-2 py-0.5 text-[10px] font-extrabold ${homeLevelStyle.badgeClass}`}
-                    >
-                      {homeLevelProgress.currentLabelAr}
-                    </span>
-                  </div>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    الرصيد المتاح:{' '}
-                    <strong className="text-[#C9A84C] tabular-nums">{homePointsBalance} نقطة</strong>
-                    {' · '}هذا الشهر:{' '}
-                    <strong className="text-white tabular-nums">
-                      {homeMonthlyPoints}/{resolvedPointsCfg.monthlyCap}
-                    </strong>
-                    {' · '}ترتيبك هذا الشهر:{' '}
-                    <strong className="text-[#C9A84C] tabular-nums">{homeMonthlyRankLabel}</strong>
+                <div className="min-w-0 space-y-0.5">
+                  <h2 className="text-sm font-bold text-white leading-snug">
+                    نقاطي · {homeLevelProgress.currentLabelAr}
+                  </h2>
+                  <p className="text-xs text-zinc-400 tabular-nums">
+                    الرصيد: <strong className="text-zinc-100">{homePointsBalance}</strong>
+                    {' · '}هذا الشهر: {homeMonthlyPoints}/{resolvedPointsCfg.monthlyCap}
+                    {' · '}الترتيب: {homeMonthlyRankLabel}
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('rewards')}
-                  className="min-h-[36px] rounded-lg border border-[#C9A84C]/50 bg-[#C9A84C]/15 px-3 text-xs font-extrabold text-[#f3dfb0] hover:bg-[#C9A84C]/25 inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Gift className="h-3.5 w-3.5 text-[#C9A84C]" />
-                  <span>
-                    المكافآت وقسائمي{usableVouchers.length > 0 ? ` (${usableVouchers.length})` : ''}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('community')}
-                  className="min-h-[36px] rounded-lg border border-white/15 bg-black/60 px-3 text-xs font-bold text-zinc-200 hover:border-[#C9A84C] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Trophy className="h-3.5 w-3.5 text-[#C9A84C]" />
-                  <span>المتصدرون</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPointsGuideDefault(true);
-                    setActiveSubTab('points');
-                  }}
-                  className="min-h-[36px] rounded-lg border border-white/15 bg-black/60 px-3 text-xs font-bold text-zinc-200 hover:border-[#C9A84C] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <HelpCircle className="h-3.5 w-3.5 text-[#C9A84C]" />
-                  <span>كيف أكسب النقاط؟</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPointsGuideDefault(false);
-                    setActiveSubTab('points');
-                  }}
-                  className="min-h-[36px] rounded-lg bg-[#C9A84C] px-3 text-xs font-extrabold text-black hover:bg-[#d8b95c] cursor-pointer"
-                >
-                  سجل النقاط ←
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setPointsGuideDefault(false);
+                  setActiveSubTab('points');
+                }}
+                className="text-xs font-semibold text-[#C9A84C] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                سجل النقاط ←
+              </button>
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-300">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
                 <span>
                   {homeLevelProgress.nextLevel
                     ? `متبقي ${homeLevelProgress.remainingPoints} نقطة للوصول إلى ${homeLevelProgress.nextLabelAr}`
-                    : 'أعلى مستوى ولاء مكتمل (البلاتيني)'}
+                    : 'وصلت لأعلى مستوى ولاء'}
                 </span>
-                <span className="font-bold tabular-nums text-white">
+                <span className="font-semibold tabular-nums text-zinc-200">
                   {homeLevelProgress.nextThreshold !== null
-                    ? `${homeLifetimePoints} / ${homeLevelProgress.nextThreshold} (${homeLevelProgress.progressPct}%)`
+                    ? `${homeLifetimePoints} / ${homeLevelProgress.nextThreshold}`
                     : `${homeLifetimePoints} نقطة`}
                 </span>
               </div>
@@ -682,298 +629,242 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
                 />
               </div>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => onNavigate('rewards')}
+                className="min-h-[38px] rounded-lg border border-zinc-800 bg-black px-3 text-xs font-semibold text-zinc-200 hover:border-zinc-700 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Gift className="h-3.5 w-3.5 text-zinc-400" />
+                <span>المكافآت{usableVouchers.length > 0 ? ` (${usableVouchers.length})` : ''}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('community')}
+                className="min-h-[38px] rounded-lg border border-zinc-800 bg-black px-3 text-xs font-semibold text-zinc-200 hover:border-zinc-700 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trophy className="h-3.5 w-3.5 text-zinc-400" />
+                <span>المتصدرون</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPointsGuideDefault(true);
+                  setActiveSubTab('points');
+                }}
+                className="min-h-[38px] rounded-lg border border-zinc-800 bg-black px-3 text-xs font-semibold text-zinc-200 hover:border-zinc-700 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <HelpCircle className="h-3.5 w-3.5 text-zinc-400" />
+                <span>كيف أكسب؟</span>
+              </button>
+            </div>
           </section>
 
-          {/* KPI Strip */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {/* Today's Classes (hidden when empty) */}
+          {data?.todayClasses && data.todayClasses.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-zinc-400 shrink-0" />
+                  <span>حصص اليوم</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab('schedule')}
+                  className="text-xs font-semibold text-[#C9A84C] hover:underline cursor-pointer"
+                >
+                  الجدول ←
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] divide-y divide-zinc-800/60 overflow-hidden">
+                {data.todayClasses.map((cls) => {
+                  const myBooking = todayBookingByClassId.get(cls.id);
+                  const seatsLeft = Math.max(0, cls.capacity - cls.bookedCount);
+                  return (
+                    <div
+                      key={cls.id}
+                      className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between p-4"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-sm font-semibold text-white">
+                          {cls.title}
+                          {cls.sportName && (
+                            <span className="text-xs font-normal text-zinc-400"> · {cls.sportName}</span>
+                          )}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-zinc-400">
+                          <span>
+                            {formatTime12Ar(cls.startTime)} — {formatTime12Ar(cls.endTime)}
+                          </span>
+                          {cls.coachName && <span>كابتن {cls.coachName}</span>}
+                          {cls.room && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="h-3 w-3 text-zinc-500" />
+                              {cls.room}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                        {myBooking ? (
+                          <span
+                            className={`text-xs font-semibold ${
+                              myBooking.status === 'waitlisted'
+                                ? 'text-[#C9A84C]'
+                                : 'text-emerald-400'
+                            }`}
+                          >
+                            {BOOKING_STATUS_LABELS_AR[myBooking.status]}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-zinc-400 tabular-nums">
+                            {seatsLeft > 0 ? `متاح ${seatsLeft}` : 'قائمة انتظار'}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setActiveSubTab('schedule')}
+                          className="min-h-[36px] rounded-lg border border-zinc-800 bg-black px-3 text-xs font-semibold text-zinc-100 hover:border-zinc-700 cursor-pointer"
+                        >
+                          {myBooking ? 'إدارة' : 'احجز'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Compact Stats Row */}
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <button
               type="button"
               onClick={() => setActiveSubTab('attendance')}
-              className="text-right rounded-2xl border border-[#C9A84C]/30 bg-[#0D0D0D] p-4 hover:border-[#C9A84C] transition cursor-pointer"
+              className="text-right rounded-xl border border-zinc-800/80 bg-[#0b0b0d] p-4 hover:border-zinc-700 transition-colors cursor-pointer space-y-2"
             >
               <div className="flex items-center justify-between text-xs text-zinc-400">
                 <span>سلسلة الانتظام</span>
-                <Flame className="h-4 w-4 text-[#C9A84C]" />
+                <Flame className="h-4 w-4 text-zinc-500" />
               </div>
-              <p className="mt-1.5 text-2xl font-black text-[#C9A84C] tabular-nums">
+              <p className="text-xl font-bold text-white tabular-nums">
                 {data?.streak.currentStreakDays ?? 0}{' '}
-                <span className="text-xs font-bold text-zinc-400">يوم</span>
-              </p>
-              <p className="mt-1 text-[11px] text-zinc-400">
-                هذا الشهر: {data?.streak.thisMonthCount ?? 0} زيارة · عرض التقويم
+                <span className="text-xs font-normal text-zinc-400">يوم</span>
               </p>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveSubTab('progress')}
-              className="text-right rounded-2xl border border-white/10 bg-[#0D0D0D] p-4 hover:border-[#C9A84C] transition cursor-pointer"
+              className="text-right rounded-xl border border-zinc-800/80 bg-[#0b0b0d] p-4 hover:border-zinc-700 transition-colors cursor-pointer space-y-2"
             >
               <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>آخر وزن مسجّل</span>
-                <Scale className="h-4 w-4 text-emerald-400" />
+                <span>آخر وزن</span>
+                <Scale className="h-4 w-4 text-zinc-500" />
               </div>
-              <p className="mt-1.5 text-2xl font-black text-white tabular-nums">
+              <p className="text-xl font-bold text-white tabular-nums">
                 {member && member.latestWeightKg > 0 ? `${member.latestWeightKg} كجم` : '—'}
               </p>
-              <p className="mt-1 text-[11px] text-zinc-400">
-                {member?.goalWeightKg && member.goalWeightKg > 0
-                  ? `الهدف: ${member.goalWeightKg} كجم`
-                  : member && member.latestBodyFatPct > 0
-                    ? `نسبة الدهون: ${member.latestBodyFatPct}%`
-                    : 'سجّل قياساتك وتقدمك'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('community')}
+              className="text-right rounded-xl border border-zinc-800/80 bg-[#0b0b0d] p-4 hover:border-zinc-700 transition-colors cursor-pointer space-y-2"
+            >
+              <div className="flex items-center justify-between text-xs text-zinc-400">
+                <span>شاراتي</span>
+                <Award className="h-4 w-4 text-zinc-500" />
+              </div>
+              <p className="text-xl font-bold text-white tabular-nums">
+                {badgesStats.earnedCount} / {badgesStats.totalCount}
               </p>
             </button>
 
             <button
               type="button"
-              onClick={() => setActiveSubTab('plan')}
-              className="text-right rounded-2xl border border-white/10 bg-[#0D0D0D] p-4 hover:border-[#C9A84C] transition cursor-pointer"
+              onClick={() => onNavigate('exercises')}
+              className="text-right rounded-xl border border-zinc-800/80 bg-[#0b0b0d] p-4 hover:border-zinc-700 transition-colors cursor-pointer space-y-2"
             >
               <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>خطط التمرين النشطة</span>
-                <Dumbbell className="h-4 w-4 text-[#C9A84C]" />
+                <span>خطط التمرين</span>
+                <Video className="h-4 w-4 text-zinc-500" />
               </div>
-              <p className="mt-1.5 text-2xl font-black text-white tabular-nums">
+              <p className="text-xl font-bold text-white tabular-nums">
                 {data?.workoutPlans.length ?? 0}
               </p>
-              <p className="mt-1 text-[11px] text-zinc-400">اضغط لمتابعة تمارين اليوم</p>
             </button>
+          </section>
 
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('schedule')}
-              className="text-right rounded-2xl border border-white/10 bg-[#0D0D0D] p-4 hover:border-[#C9A84C] transition cursor-pointer"
-            >
-              <div className="flex items-center justify-between text-xs text-zinc-400">
-                <span>حصص اليوم</span>
-                <CalendarDays className="h-4 w-4 text-[#C9A84C]" />
-              </div>
-              <p className="mt-1.5 text-2xl font-black text-white tabular-nums">
-                {data?.todayClasses.length ?? 0}
-              </p>
-              <p className="mt-1 text-[11px] text-zinc-400">
-                حجوزات قادمة: {data?.upcomingBookings.length ?? 0}
-              </p>
-            </button>
-          </div>
-
-          {/* Live Gym Crowd + Quick Links */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            <div className="lg:col-span-7">
-              <GymCrowdCard currentUser={userProfile} compact />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3 lg:col-span-5">
-              <button
-                type="button"
-                onClick={() => onNavigate('community')}
-                className="text-right rounded-xl border border-[#C9A84C]/35 bg-[#0D0D0D] p-4 hover:border-[#C9A84C] transition-colors flex items-center justify-between gap-3 cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-[#C9A84C]/15 border border-[#C9A84C]/40 flex items-center justify-center shrink-0">
-                    <Award className="w-5 h-5 text-[#C9A84C]" />
+          {/* Workout Plan & Upcoming Bookings (each hidden when empty) */}
+          {((data?.workoutPlans && data.workoutPlans.length > 0) ||
+            (data?.upcomingBookings && data.upcomingBookings.length > 0)) && (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {data?.workoutPlans && data.workoutPlans.length > 0 && (
+                <section className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-white">خطتي الحالية</h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSubTab('plan')}
+                      className="text-xs font-semibold text-[#C9A84C] hover:underline cursor-pointer"
+                    >
+                      عرض ←
+                    </button>
                   </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-extrabold text-white truncate">
-                      شاراتي ولوحة المتصدرين
-                    </p>
-                    <p className="text-xs text-zinc-400 truncate">
-                      {badgesStats.earnedCount} / {badgesStats.totalCount} شارة مكتسبة · تحدي الشهر
-                    </p>
-                  </div>
-                </div>
-                <span className="text-xs font-bold text-[#C9A84C] shrink-0">عرض ←</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('exercises')}
-                className="text-right rounded-xl border border-white/10 bg-[#0D0D0D] p-4 hover:border-[#C9A84C] transition-colors flex items-center justify-between gap-3 cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
-                    <Video className="w-5 h-5 text-[#C9A84C]" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-extrabold text-white truncate">
-                      مكتبة التمارين بالفيديو
-                    </p>
-                    <p className="text-xs text-zinc-400 truncate">
-                      شاهد الأداء الصحيح ونصائح المدرب لكل عضلة
-                    </p>
-                  </div>
-                </div>
-                <span className="text-xs font-bold text-[#C9A84C] shrink-0">تصفّح ←</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Today's Classes & Upcoming Bookings */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            {/* Today's Gym Classes */}
-            <section className="lg:col-span-7 rounded-2xl border border-white/10 bg-[#0D0D0D] p-4 sm:p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
-                <div className="flex items-center gap-2">
-                  <Clock className="h-5 w-5 text-[#C9A84C]" />
-                  <h2 className="text-sm font-extrabold text-white">
-                    حصص اليوم في الصالة ({data?.todayClasses.length ?? 0})
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveSubTab('schedule')}
-                  className="text-xs font-bold text-[#C9A84C] hover:underline cursor-pointer"
-                >
-                  حجز من الجدول ←
-                </button>
-              </div>
-
-              {data?.todayClasses && data.todayClasses.length > 0 ? (
-                <div className="space-y-2.5">
-                  {data.todayClasses.map((cls) => {
-                    const myBooking = todayBookingByClassId.get(cls.id);
-                    const seatsLeft = Math.max(0, cls.capacity - cls.bookedCount);
-                    return (
-                      <div
-                        key={cls.id}
-                        className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-white/10 bg-black/55 p-3.5 text-xs"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-extrabold text-white text-sm">{cls.title}</span>
-                            {cls.sportName && (
-                              <span className="text-[#C9A84C] font-semibold">· {cls.sportName}</span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-zinc-400">
-                            <span>
-                              {formatTime12Ar(cls.startTime)} — {formatTime12Ar(cls.endTime)}
-                            </span>
-                            {cls.coachName && <span>كابتن {cls.coachName}</span>}
-                            {cls.room && (
-                              <span className="inline-flex items-center gap-1">
-                                <MapPin className="h-3 w-3 text-zinc-500" />
-                                {cls.room}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
-                          {myBooking ? (
-                            <span
-                              className={`font-bold ${
-                                myBooking.status === 'waitlisted'
-                                  ? 'text-amber-300'
-                                  : 'text-emerald-400'
-                              }`}
-                            >
-                              {BOOKING_STATUS_LABELS_AR[myBooking.status]}
-                            </span>
-                          ) : (
-                            <span className="text-zinc-400 tabular-nums">
-                              {seatsLeft > 0 ? `متاح ${seatsLeft} مقعد` : 'مكتمل (انتظار)'}
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setActiveSubTab('schedule')}
-                            className="min-h-[34px] rounded-lg border border-[#C9A84C]/40 bg-[#C9A84C]/10 px-3 font-bold text-[#C9A84C] hover:bg-[#C9A84C] hover:text-black transition cursor-pointer"
-                          >
-                            {myBooking ? 'إدارة' : 'احجز'}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="py-8 text-center">
-                  <CalendarDays className="mx-auto h-8 w-8 text-zinc-700" />
-                  <p className="mt-2 text-xs text-zinc-400">
-                    لا توجد حصص جماعية مجدولة لليوم. تصفح الجدول الأسبوعي لحجز حصص الأيام القادمة.
-                  </p>
-                </div>
-              )}
-            </section>
-
-            {/* Quick Plan & Upcoming Bookings Preview */}
-            <div className="lg:col-span-5 space-y-4">
-              <section className="rounded-2xl border border-white/10 bg-[#0D0D0D] p-4 sm:p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
-                  <div className="flex items-center gap-2">
-                    <ClipboardList className="h-5 w-5 text-[#C9A84C]" />
-                    <h2 className="text-sm font-extrabold text-white">خطتي الحالية</h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubTab('plan')}
-                    className="text-xs font-bold text-[#C9A84C] hover:underline cursor-pointer"
-                  >
-                    فتح التمارين التفاعلية ←
-                  </button>
-                </div>
-
-                {data?.workoutPlans && data.workoutPlans.length > 0 ? (
                   <div className="space-y-2">
                     {data.workoutPlans.slice(0, 2).map((plan) => {
                       const done = (data.todayCompletions[plan.id] ?? []).length;
                       return (
                         <div
                           key={plan.id}
-                          className="rounded-xl border border-[#C9A84C]/25 bg-black/60 p-3.5 text-xs space-y-1"
+                          className="rounded-lg bg-black/60 border border-zinc-800/60 p-3 space-y-0.5"
                         >
-                          <p className="font-black text-[#C9A84C]">{plan.title}</p>
-                          <p className="text-zinc-400">
+                          <p className="text-sm font-semibold text-white">{plan.title}</p>
+                          <p className="text-xs text-zinc-400">
                             كابتن {plan.coachName}
                             {plan.exercises.length > 0 &&
-                              ` · أنجزت اليوم ${done}/${plan.exercises.length} تمرين`}
+                              ` · أنجزت اليوم ${done}/${plan.exercises.length}`}
                           </p>
                         </div>
                       );
                     })}
                   </div>
-                ) : (
-                  <div className="py-5 text-center space-y-1.5">
-                    <Activity className="mx-auto h-7 w-7 text-zinc-700" />
-                    <p className="text-xs text-zinc-400">لم تُضف خطة تمرين مكتوبة بعد.</p>
-                  </div>
-                )}
-              </section>
+                </section>
+              )}
 
-              <section className="rounded-2xl border border-white/10 bg-[#0D0D0D] p-4 sm:p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
-                  <div className="flex items-center gap-2">
-                    <CalendarDays className="h-5 w-5 text-[#C9A84C]" />
-                    <h2 className="text-sm font-extrabold text-white">حجوزاتي القادمة</h2>
+              {data?.upcomingBookings && data.upcomingBookings.length > 0 && (
+                <section className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-white">حجوزاتي القادمة</h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSubTab('schedule')}
+                      className="text-xs font-semibold text-[#C9A84C] hover:underline cursor-pointer"
+                    >
+                      الجدول ←
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubTab('schedule')}
-                    className="text-xs font-bold text-[#C9A84C] hover:underline cursor-pointer"
-                  >
-                    الجدول ←
-                  </button>
-                </div>
-
-                {data?.upcomingBookings && data.upcomingBookings.length > 0 ? (
-                  <div className="space-y-2">
+                  <div className="divide-y divide-zinc-800/60">
                     {data.upcomingBookings.slice(0, 4).map((b) => (
                       <div
                         key={b.id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/50 p-3 text-xs"
+                        className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
-                          <p className="truncate font-bold text-white">{b.classTitle}</p>
-                          <p className="text-zinc-400" dir="ltr">
+                          <p className="truncate text-sm font-semibold text-white">{b.classTitle}</p>
+                          <p className="text-xs text-zinc-400 font-mono-num" dir="ltr">
                             {b.sessionDate}
                           </p>
                         </div>
                         <span
-                          className={`shrink-0 font-bold ${
+                          className={`text-xs font-semibold shrink-0 ${
                             b.status === 'booked' || b.status === 'attended'
-                              ? 'text-emerald-300'
-                              : 'text-amber-300'
+                              ? 'text-emerald-400'
+                              : 'text-[#C9A84C]'
                           }`}
                         >
                           {BOOKING_STATUS_LABELS_AR[b.status]}
@@ -981,14 +872,13 @@ export const TraineePortalView: React.FC<TraineePortalViewProps> = ({
                       </div>
                     ))}
                   </div>
-                ) : (
-                  <p className="py-5 text-center text-xs text-zinc-500">
-                    لا توجد حصص محجوزة قادمة.
-                  </p>
-                )}
-              </section>
+                </section>
+              )}
             </div>
-          </div>
+          )}
+
+          {/* Live Gym Crowd */}
+          <GymCrowdCard currentUser={userProfile} compact />
         </div>
       )}
 

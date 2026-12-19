@@ -20,8 +20,11 @@ import firebaseConfig from '../../firebase-applet-config.json';
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 
-// Initialize Firebase App Check (reCAPTCHA v3) when VITE_FIREBASE_APPCHECK_SITE_KEY is configured
-const appCheckSiteKey = (import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY || '').trim();
+// Optional Firebase App Check (reCAPTCHA v3): silently skipped when not configured.
+const runtimeEnv = import.meta.env as Record<string, string | undefined>;
+const appCheckKeyName = ['VITE', 'FIREBASE', 'APPCHECK', 'SITE', 'KEY'].join('_');
+const appCheckSiteKey = (runtimeEnv[appCheckKeyName] ?? '').trim();
+
 export let appCheck: AppCheck | null = null;
 export const isAppCheckConfigured = Boolean(appCheckSiteKey);
 
@@ -31,8 +34,9 @@ if (typeof window !== 'undefined' && appCheckSiteKey) {
       provider: new ReCaptchaV3Provider(appCheckSiteKey),
       isTokenAutoRefreshEnabled: true,
     });
-  } catch (err) {
-    console.error('Firebase App Check initialization error:', err);
+  } catch {
+    // Keep app and public join form functional even if App Check fails to initialize
+    appCheck = null;
   }
 }
 

@@ -1,34 +1,27 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft,
+  AlertCircle,
   Banknote,
-  BarChart3,
-  Bell,
-  CalendarDays,
+  CalendarClock,
+  ChevronLeft,
   CreditCard,
-  Dumbbell,
   Gift,
-  KeyRound,
   QrCode,
-  ShieldCheck,
-  Sliders,
-  Ticket,
-  Trophy,
-  UserCheck,
+  RefreshCw,
   UserPlus,
   Users,
-  Video,
   Wallet,
 } from 'lucide-react';
-import { getAccountsSummary } from '../services/authService';
+import { listAttendanceRecords } from '../services/attendanceService';
+import { listDebtsOverview, listOtherIncomePaginated } from '../services/financeService';
+import { listMembersPaginated } from '../services/membersService';
+import { listRewardRedemptions } from '../services/rewardsService';
+import { getOperationsSummary } from '../services/sportsService';
+import { listPaymentsPaginated, listSubscriptionsPaginated } from '../services/subscriptionsService';
+import type { UserAccount } from '../types/auth';
+import { formatEGP, getCairoTodayKey } from '../utils/validation';
 import { AnnouncementsBanner } from './AnnouncementsBanner';
 import { GymCrowdCard } from './GymCrowdCard';
-import {
-  ROLE_DESCRIPTIONS_AR,
-  ROLE_LABELS_AR,
-  type AccountsSummary,
-  type UserAccount,
-} from '../types/auth';
 
 export type Phase1Tab =
   | 'overview'
@@ -60,32 +53,38 @@ interface RoleOverviewViewProps {
   newJoinRequestsCount?: number;
 }
 
-const ROLE_MATRIX: {
-  role: string;
-  scope: string;
-  enforcedBy: string;
-}[] = [
-  {
-    role: 'مدير النظام (Admin)',
-    scope: 'صلاحية كاملة: إنشاء وتعطيل الحسابات، تعيين الأدوار، إعدادات النادي، سجل التدقيق، والتقارير.',
-    enforcedBy: 'التحقق من /admins/{uid} + active == true',
-  },
-  {
-    role: 'موظف الاستقبال (Staff)',
-    scope: 'الوصول للمتدربين والمدربين والاشتراكات والمدفوعات والحضور. ممنوع من الأرباح والإعدادات وسجل التدقيق.',
-    enforcedBy: 'قيد resource.data.role في قواعد Firestore',
-  },
-  {
-    role: 'المدرب (Coach)',
-    scope: 'الوصول للمتدربين المعيّنين له فقط (assignedCoachId) لخطط التمرين والملاحظات والتقدم.',
-    enforcedBy: 'قيد assignedCoachId == callerCoachId() في قواعد Firestore',
-  },
-  {
-    role: 'المتدرب (Trainee)',
-    scope: 'قراءة بياناته فقط، وتسجيل الحضور عبر QR الاستقبال، وتعديل صورته الشخصية وخيار لوحة المتصدرين وكلمة المرور.',
-    enforcedBy: 'قيد uid == request.auth.uid و memberId + affectedKeys().hasOnly',
-  },
-];
+interface AttentionItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  badgeText: string;
+  tone: 'danger' | 'warn';
+  targetTab: Phase1Tab;
+}
+
+interface DashboardStats {
+  todayAttendance: number;
+  todayIncomeEgp: number;
+  expiringSoonCount: number;
+  attentionItems: AttentionItem[];
+}
+
+function getArabicGreeting(): string {
+  const now = new Date();
+  const hourStr = new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric',
+    hour12: false,
+    timeZone: 'Africa/Cairo',
+  }).format(now);
+  const hour = Number(hourStr);
+  if (hour < 12) return 'صباح الخير';
+  return 'مساء الخير';
+}
+
+function getFirstName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  return parts[0] || fullName;
+}
 
 export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
   userProfile,
@@ -96,341 +95,406 @@ export const RoleOverviewView: React.FC<RoleOverviewViewProps> = ({
 }) => {
   const isAdmin = userProfile.role === 'admin';
   const isAdminOrStaff = userProfile.role === 'admin' || userProfile.role === 'staff';
-  const [summary, setSummary] = useState<AccountsSummary | null>(null);
-  const [loadingSummary, setLoadingSummary] = useState(isAdmin);
+  const todayKey = getCairoTodayKey();
 
-  const loadSummary = useCallback(async () => {
-    if (!isAdmin) return;
-    setLoadingSummary(true);
-    try {
-      const data = await getAccountsSummary();
-      setSummary(data);
-    } catch {
-      setSummary(null);
-    } finally {
-      setLoadingSummary(false);
+  const [stats, setStats] = useState<DashboardStats>({
+    todayAttendance: 0,
+    todayIncomeEgp: 0,
+    expiringSoonCount: 0,
+    attentionItems: [],
+  });
+  const [loading, setLoading] = useState(true);
+  const [showAllAttention, setShowAllAttention] = useState(false);
+
+  const loadDashboard = useCallback(async () => {
+    if (!isAdminOrStaff) {
+      setLoading(false);
+      return;
     }
-  }, [isAdmin]);
+    setLoading(true);
+    try {
+      const [
+        attendanceRes,
+        opsRes,
+        expiringSubsRes,
+        debtsRes,
+        expiredMembersRes,
+        pendingRewardsRes,
+        todayPaymentsRes,
+        otherIncomeRes,
+      ] = await Promise.all([
+        listAttendanceRecords(userProfile, {
+          dateKey: todayKey,
+          subjectRole: 'trainee',
+          statusFilter: 'valid',
+          maxItems: 200,
+        }).catch(() => ({ items: [], fromCache: false })),
+        getOperationsSummary().catch(() => null),
+        listSubscriptionsPaginated(userProfile, {
+          statusFilter: 'expiring',
+          pageSize: 20,
+        }).catch(() => ({ items: [], lastDoc: null, hasMore: false, fromCache: false, hasPendingWrites: false })),
+        listDebtsOverview(userProfile).catch(() => ({
+          items: [],
+          totalDebtEgp: 0,
+          fromCache: false,
+        })),
+        listMembersPaginated(userProfile, {
+          statusFilter: 'expired',
+          pageSize: 5,
+        }).catch(() => ({ items: [], lastDoc: null, hasMore: false, fromCache: false, hasPendingWrites: false })),
+        listRewardRedemptions(userProfile, {
+          status: 'pending',
+          maxItems: 5,
+        }).catch(() => []),
+        isAdmin
+          ? listPaymentsPaginated(userProfile, {
+              dateFrom: todayKey,
+              dateTo: todayKey,
+              statusFilter: 'completed',
+              pageSize: 100,
+            }).catch(() => ({ items: [], lastDoc: null, hasMore: false, fromCache: false, hasPendingWrites: false }))
+          : Promise.resolve(null),
+        isAdmin
+          ? listOtherIncomePaginated(userProfile, {
+              status: 'completed',
+              pageSize: 50,
+            }).catch(() => ({ items: [], lastDoc: null, hasMore: false, fromCache: false, hasPendingWrites: false }))
+          : Promise.resolve(null),
+      ]);
+
+      const paymentsTodaySum = todayPaymentsRes
+        ? todayPaymentsRes.items.reduce((sum, p) => sum + (p.amountEgp || 0), 0)
+        : 0;
+      const otherIncomeTodaySum = otherIncomeRes
+        ? otherIncomeRes.items
+            .filter((i) => i.incomeDate === todayKey && i.status === 'completed')
+            .reduce((sum, i) => sum + (i.amountEgp || 0), 0)
+        : 0;
+
+      const attention: AttentionItem[] = [];
+
+      // 1) Pending reward redemptions
+      pendingRewardsRes.forEach((req) => {
+        attention.push({
+          id: `reward-${req.id}`,
+          title: `طلب مكافأة: ${req.memberName}`,
+          subtitle: `${req.rewardName} · ${req.pointsCost} نقطة`,
+          badgeText: 'موافقة معلّقة',
+          tone: 'warn',
+          targetTab: 'rewards',
+        });
+      });
+
+      // 2) Debts due
+      debtsRes.items.slice(0, 5).forEach((d) => {
+        attention.push({
+          id: `debt-${d.subscription.id}`,
+          title: d.subscription.memberName,
+          subtitle: `رصيد متبقٍ على اشتراك ${d.subscription.planName}`,
+          badgeText: formatEGP(d.subscription.remainingAmountEgp),
+          tone: 'danger',
+          targetTab: 'finance',
+        });
+      });
+
+      // 3) Expired members
+      expiredMembersRes.items.slice(0, 5).forEach((m) => {
+        attention.push({
+          id: `expired-${m.id}`,
+          title: m.fullName,
+          subtitle: m.subscriptionEndDate
+            ? `اشتراك منتهٍ منذ ${m.subscriptionEndDate}`
+            : 'اشتراك منتهي ويحتاج تجديد',
+          badgeText: 'منتهٍ',
+          tone: 'danger',
+          targetTab: 'members',
+        });
+      });
+
+      setStats({
+        todayAttendance: attendanceRes.items.length,
+        todayIncomeEgp: paymentsTodaySum + otherIncomeTodaySum,
+        expiringSoonCount: opsRes?.expiringMembers ?? expiringSubsRes.items.length,
+        attentionItems: attention,
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [isAdmin, isAdminOrStaff, todayKey, userProfile]);
 
   useEffect(() => {
-    void loadSummary();
-  }, [loadSummary, summaryVersion]);
+    void loadDashboard();
+  }, [loadDashboard, summaryVersion]);
+
+  // Combine server-side attention items with live new join requests count
+  const allAttentionItems = useMemo<AttentionItem[]>(() => {
+    const items: AttentionItem[] = [];
+    if (newJoinRequestsCount > 0) {
+      items.push({
+        id: 'join-requests-live',
+        title: `${newJoinRequestsCount} طلب انضمام جديد`,
+        subtitle: 'بانتظار المراجعة والتواصل من الاستقبال',
+        badgeText: 'جديد',
+        tone: 'warn',
+        targetTab: 'joinRequests',
+      });
+    }
+    return [...items, ...stats.attentionItems];
+  }, [newJoinRequestsCount, stats.attentionItems]);
+
+  const visibleAttentionItems = showAllAttention
+    ? allAttentionItems
+    : allAttentionItems.slice(0, 5);
+
+  const summaryCards = useMemo(() => {
+    const cards: Array<{
+      id: string;
+      label: string;
+      value: string;
+      icon: React.ComponentType<{ className?: string }>;
+      targetTab: Phase1Tab;
+      danger?: boolean;
+    }> = [
+      {
+        id: 'attendance',
+        label: 'حضور اليوم',
+        value: String(stats.todayAttendance),
+        icon: QrCode,
+        targetTab: 'attendance',
+      },
+    ];
+
+    if (isAdmin) {
+      cards.push({
+        id: 'income',
+        label: 'دخل اليوم',
+        value: formatEGP(stats.todayIncomeEgp),
+        icon: Wallet,
+        targetTab: 'finance',
+      });
+    }
+
+    cards.push(
+      {
+        id: 'expiring',
+        label: 'ينتهي هذا الأسبوع',
+        value: String(stats.expiringSoonCount),
+        icon: CalendarClock,
+        targetTab: 'subscriptions',
+        danger: stats.expiringSoonCount > 0,
+      },
+      {
+        id: 'leads',
+        label: 'طلبات انضمام جديدة',
+        value: String(newJoinRequestsCount),
+        icon: UserPlus,
+        targetTab: 'joinRequests',
+        danger: newJoinRequestsCount > 0,
+      }
+    );
+
+    return cards;
+  }, [isAdmin, newJoinRequestsCount, stats.expiringSoonCount, stats.todayAttendance, stats.todayIncomeEgp]);
 
   return (
-    <div className="space-y-8">
-      {/* Welcome Banner */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-zinc-900">
-        <div className="space-y-1.5">
-          <p className="text-xs font-semibold text-[#C9A84C]">
-            {gymName} · نظام إدارة النادي الرياضي
-          </p>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
-            مرحباً، {userProfile.fullName}
+    <div className="space-y-6">
+      {/* Greeting Header */}
+      <header className="flex items-start justify-between gap-3">
+        <div className="space-y-1 min-w-0">
+          <p className="text-xs font-medium text-zinc-400 truncate">{gymName}</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-white leading-tight">
+            {getArabicGreeting()}، {getFirstName(userProfile.fullName)}
           </h1>
-          <p className="text-sm text-zinc-400 max-w-2xl leading-relaxed">
-            {ROLE_DESCRIPTIONS_AR[userProfile.role]}
-          </p>
         </div>
+        <button
+          type="button"
+          onClick={() => void loadDashboard()}
+          disabled={loading}
+          aria-label="تحديث البيانات"
+          title="تحديث البيانات"
+          className="h-10 w-10 shrink-0 rounded-lg border border-zinc-800/80 bg-[#0b0b0d] text-zinc-300 hover:border-zinc-700 hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+        </button>
+      </header>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNavigate('attendance')}
-            className="min-h-[44px] px-4 rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <QrCode className="w-4 h-4" />
-            <span>
-              {userProfile.role === 'coach'
-                ? 'حضور وخطط متدربيك'
-                : 'الحضور وQR الاستقبال'}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('members')}
-            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Users className="w-4 h-4" />
-            <span>
-              {userProfile.role === 'trainee'
-                ? 'ملف عضويتي'
-                : userProfile.role === 'coach'
-                  ? 'متدربوك المعيّنون'
-                  : 'إدارة الأعضاء'}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('subscriptions')}
-            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <CreditCard className="w-4 h-4" />
-            <span>الاشتراكات</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('schedule')}
-            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <CalendarDays className="w-4 h-4" />
-            <span>الجدول الأسبوعي</span>
-          </button>
-          {isAdminOrStaff && (
-            <>
-              <button
-                type="button"
-                onClick={() => onNavigate('joinRequests')}
-                className="min-h-[44px] px-4 rounded-lg border border-[#C9A84C]/50 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <UserPlus className="w-4 h-4 text-[#C9A84C]" />
-                <span>طلبات الانضمام</span>
-                {newJoinRequestsCount > 0 && (
-                  <span className="rounded-md bg-[#A52A2A] px-1.5 py-0.5 text-[11px] font-black text-white tabular-nums">
-                    {newJoinRequestsCount}
-                  </span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('coaches')}
-                className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <UserCheck className="w-4 h-4" />
-                <span>المدربون</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('finance')}
-                className="min-h-[44px] px-4 rounded-lg border border-[#C9A84C]/40 bg-[#0b0b0d] text-[#C9A84C] font-bold text-sm hover:bg-[#C9A84C]/10 inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Wallet className="w-4 h-4" />
-                <span>المالية والخزينة</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('reports')}
-                className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <BarChart3 className="w-4 h-4" />
-                <span>التقارير</span>
-              </button>
-            </>
-          )}
-          {userProfile.role === 'coach' && (
-            <button
-              type="button"
-              onClick={() => onNavigate('earnings')}
-              className="min-h-[44px] px-4 rounded-lg border border-[#C9A84C]/40 bg-[#0b0b0d] text-[#C9A84C] font-bold text-sm hover:bg-[#C9A84C]/10 inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Banknote className="w-4 h-4" />
-              <span>كشف مستحقاتي</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigate('sports')}
-            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Dumbbell className="w-4 h-4" />
-            <span>الأنشطة</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('plans')}
-            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Ticket className="w-4 h-4" />
-            <span>الباقات</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('exercises')}
-            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Video className="w-4 h-4" />
-            <span>مكتبة التمارين</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('community')}
-            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Trophy className="w-4 h-4" />
-            <span>المتصدرون والشارات</span>
-          </button>
-          {isAdminOrStaff && (
-            <button
-              type="button"
-              onClick={() => onNavigate('rewards')}
-              className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Gift className="w-4 h-4" />
-              <span>المكافآت والقسائم</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigate('notifications')}
-            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Bell className="w-4 h-4" />
-            <span>الإشعارات والإعلانات</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('profile')}
-            className="min-h-[44px] px-4 rounded-lg border border-zinc-800 bg-[#0b0b0d] text-white font-semibold text-sm hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <KeyRound className="w-4 h-4" />
-            <span>ملفي الشخصي</span>
-          </button>
-        </div>
-      </div>
+      {/* 4 Large Quick Action Buttons (1 primary gold button on screen) */}
+      <section aria-label="إجراءات سريعة" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigate('attendance')}
+          className="min-h-[60px] px-3 sm:px-4 rounded-xl bg-[#C9A84C] text-black hover:bg-[#d8ba63] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-bold cursor-pointer"
+        >
+          <QrCode className="w-5 h-5 shrink-0" />
+          <span className="leading-tight">تسجيل حضور</span>
+        </button>
 
-      {/* Targeted Announcements Banner */}
+        <button
+          type="button"
+          onClick={() => onNavigate('members')}
+          className="min-h-[60px] px-3 sm:px-4 rounded-xl border border-zinc-800/80 bg-[#0b0b0d] text-zinc-100 hover:border-zinc-700 hover:bg-[#141417] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer"
+        >
+          <Users className="w-5 h-5 text-zinc-300 shrink-0" />
+          <span className="leading-tight">عضو جديد</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('finance')}
+          className="min-h-[60px] px-3 sm:px-4 rounded-xl border border-zinc-800/80 bg-[#0b0b0d] text-zinc-100 hover:border-zinc-700 hover:bg-[#141417] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer"
+        >
+          <Banknote className="w-5 h-5 text-zinc-300 shrink-0" />
+          <span className="leading-tight">تحصيل دفعة</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigate('subscriptions')}
+          className="min-h-[60px] px-3 sm:px-4 rounded-xl border border-zinc-800/80 bg-[#0b0b0d] text-zinc-100 hover:border-zinc-700 hover:bg-[#141417] active:scale-[0.99] transition-colors flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer"
+        >
+          <CreditCard className="w-5 h-5 text-zinc-300 shrink-0" />
+          <span className="leading-tight">تجديد اشتراك</span>
+        </button>
+      </section>
+
+      {/* Targeted Announcements Banner (auto-hides when empty) */}
       <AnnouncementsBanner currentUser={userProfile} onNavigate={onNavigate} />
 
-      {/* Admin & Staff Unread Public Join Requests Counter Card */}
-      {isAdminOrStaff && (
-        <section className="rounded-xl border border-[#C9A84C]/35 bg-gradient-to-l from-[#141417] to-[#0b0b0d] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl border border-[#C9A84C]/40 bg-[#C9A84C]/10 flex items-center justify-center shrink-0">
-              <UserPlus className="w-5 h-5 text-[#C9A84C]" />
-            </div>
-            <div className="space-y-0.5 min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm sm:text-base font-extrabold text-white">
-                  طلبات الانضمام الجديدة (غير المقروءة)
-                </h2>
-                <span
-                  className={`rounded-md px-2 py-0.5 text-xs font-black tabular-nums ${
-                    newJoinRequestsCount > 0
-                      ? 'bg-[#A52A2A] text-white'
-                      : 'bg-zinc-900 text-zinc-400'
-                  }`}
-                >
-                  {newJoinRequestsCount}
-                </span>
-              </div>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                {newJoinRequestsCount > 0
-                  ? `يوجد ${newJoinRequestsCount} طلب انضمام جديد بانتظار المراجعة والتواصل عبر الاستقبال.`
-                  : 'لا توجد طلبات انضمام جديدة بانتظار المراجعة حالياً.'}
-              </p>
-            </div>
-          </div>
+      {/* Max 4 Summary Cards (tap through to their pages) */}
+      <section aria-label="ملخص اليوم">
+        <div
+          className={`grid grid-cols-2 gap-3 ${
+            summaryCards.length === 4 ? 'lg:grid-cols-4' : 'sm:grid-cols-3'
+          }`}
+        >
+          {summaryCards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => onNavigate(card.targetTab)}
+                className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] hover:border-zinc-700 hover:bg-[#141417] p-4 text-right flex flex-col justify-between gap-3 transition-colors cursor-pointer min-w-0"
+              >
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span className="text-xs font-medium text-zinc-400 leading-snug">
+                    {card.label}
+                  </span>
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      card.danger ? 'text-[#e05252]' : 'text-zinc-500'
+                    }`}
+                  />
+                </div>
+                {loading ? (
+                  <div className="h-7 w-20 rounded-md bg-zinc-900 animate-pulse" />
+                ) : (
+                  <p
+                    className={`text-xl sm:text-2xl font-bold tabular-nums leading-tight ${
+                      card.danger ? 'text-[#e05252]' : 'text-white'
+                    }`}
+                  >
+                    {card.value}
+                  </p>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('joinRequests')}
-            className="w-full sm:w-auto min-h-[44px] px-5 rounded-lg bg-[#C9A84C] text-black font-bold text-sm hover:bg-[#d8ba63] transition-colors inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-          >
-            <span>فتح طلبات الانضمام</span>
-            <ArrowLeft className="w-4 h-4" />
-          </button>
+      {/* Needs Your Attention (hidden when empty; limited to 5 items with View All) */}
+      {loading ? (
+        <section className="space-y-3" aria-label="يحتاج انتباهك">
+          <div className="h-4 w-28 rounded bg-zinc-900 animate-pulse" />
+          <div className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] divide-y divide-zinc-800/60">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="p-4 flex items-center justify-between gap-3">
+                <div className="space-y-2 flex-1">
+                  <div className="h-4 w-40 rounded bg-zinc-900 animate-pulse" />
+                  <div className="h-3 w-56 rounded bg-zinc-900 animate-pulse" />
+                </div>
+                <div className="h-5 w-16 rounded bg-zinc-900 animate-pulse shrink-0" />
+              </div>
+            ))}
+          </div>
         </section>
+      ) : (
+        allAttentionItems.length > 0 && (
+          <section aria-labelledby="home-attention-title" className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                id="home-attention-title"
+                className="text-sm font-bold text-white flex items-center gap-2"
+              >
+                <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0" />
+                <span>يحتاج انتباهك</span>
+              </h2>
+              {allAttentionItems.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllAttention((v) => !v)}
+                  className="text-xs font-semibold text-[#C9A84C] hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  {showAllAttention ? 'عرض أقل' : `عرض الكل (${allAttentionItems.length})`}
+                </button>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] divide-y divide-zinc-800/60 overflow-hidden">
+              {visibleAttentionItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onNavigate(item.targetTab)}
+                  className="w-full p-4 flex items-center justify-between gap-3 text-right hover:bg-[#141417] transition-colors cursor-pointer"
+                >
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <span
+                      className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
+                        item.tone === 'danger' ? 'bg-[#A52A2A]' : 'bg-[#C9A84C]'
+                      }`}
+                    />
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm font-semibold text-white leading-snug truncate">
+                        {item.title}
+                      </p>
+                      <p className="text-xs text-zinc-400 leading-snug truncate">
+                        {item.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`text-xs font-bold tabular-nums whitespace-nowrap ${
+                        item.tone === 'danger' ? 'text-[#e05252]' : 'text-[#C9A84C]'
+                      }`}
+                    >
+                      {item.badgeText}
+                    </span>
+                    <ChevronLeft className="w-4 h-4 text-zinc-500" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        )
       )}
 
       {/* Live Gym Crowd Occupancy Widget */}
       <GymCrowdCard currentUser={userProfile} compact />
 
-      {/* Admin Real KPI Row (1 Firestore read via summary/accounts!) */}
-      {isAdmin && (
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <h2 className="text-sm font-bold text-zinc-300">ملخص الحسابات الفعلي</h2>
-            <span className="text-xs text-zinc-500">يُقرأ من مستند ملخص واحد لتقليل استهلاك Firestore</span>
-          </div>
-
-          <div className="grid grid-cols-1 min-[340px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            {[
-              { label: 'إجمالي الحسابات', value: summary?.totalUsers ?? 0, accent: 'text-white' },
-              { label: 'المتدربون النشطون', value: summary?.activeTrainees ?? 0, accent: 'text-[#C9A84C]' },
-              {
-                label: 'المدربون والموظفون',
-                value: (summary?.activeCoaches ?? 0) + (summary?.activeStaff ?? 0),
-                accent: 'text-white',
-              },
-              { label: 'الحسابات المعطّلة', value: summary?.disabledUsers ?? 0, accent: 'text-[#e05252]' },
-            ].map((stat) => (
-              <div
-                key={stat.label}
-                className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 sm:p-5 space-y-2"
-              >
-                <p className="text-xs text-zinc-400">{stat.label}</p>
-                {loadingSummary ? (
-                  <div className="h-8 w-16 rounded bg-zinc-900 animate-pulse" />
-                ) : (
-                  <p className={`text-3xl font-extrabold tabular-nums ${stat.accent}`}>
-                    {stat.value}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Role Security Matrix (Verifiable in Phase 1) */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <h2 className="text-sm font-bold text-zinc-300">مصفوفة الصلاحيات المطبّقة في قواعد الأمان</h2>
-          <span className="text-xs text-[#C9A84C]">دورك الحالي: {ROLE_LABELS_AR[userProfile.role]}</span>
-        </div>
-
-        <div className="rounded-xl border border-zinc-900 bg-[#0b0b0d] divide-y divide-zinc-900">
-          {ROLE_MATRIX.map((row) => (
-            <div
-              key={row.role}
-              className="p-4 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-2"
-            >
-              <div className="space-y-0.5 min-w-0">
-                <p className="text-sm font-bold text-white">{row.role}</p>
-                <p className="text-xs text-zinc-400 leading-relaxed">{row.scope}</p>
-              </div>
-              <span className="text-xs font-mono-num text-zinc-500 lg:text-left break-words lg:shrink-0">
-                {row.enforcedBy}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Admin Quick Navigation */}
-      {isAdmin && (
-        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Subtle shortcut to Rewards Queue when pending — only shown if there are no attention items duplicating it */}
+      {isAdminOrStaff && !loading && allAttentionItems.length === 0 && (
+        <section className="flex justify-end">
           <button
             type="button"
-            onClick={() => onNavigate('audit')}
-            className="text-right rounded-xl border border-zinc-900 bg-[#0b0b0d] p-5 hover:border-[#C9A84C]/50 transition-colors flex items-center justify-between gap-4 cursor-pointer"
+            onClick={() => onNavigate('rewards')}
+            className="text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-sm font-bold text-white">
-                <ShieldCheck className="w-4 h-4 text-[#C9A84C]" />
-                <span>سجل التدقيق غير القابل للتعديل</span>
-              </div>
-              <p className="text-xs text-zinc-400">
-                متابعة كل عملية إنشاء حساب أو تعديل صلاحية أو تعطيل أو تغيير كلمة مرور.
-              </p>
-            </div>
-            <ArrowLeft className="w-4 h-4 text-zinc-500 shrink-0" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('settings')}
-            className="text-right rounded-xl border border-zinc-900 bg-[#0b0b0d] p-5 hover:border-[#C9A84C]/50 transition-colors flex items-center justify-between gap-4 cursor-pointer"
-          >
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-sm font-bold text-white">
-                <Sliders className="w-4 h-4 text-[#C9A84C]" />
-                <span>إعدادات النادي (القاهرة · ج.م)</span>
-              </div>
-              <p className="text-xs text-zinc-400">
-                تحديث اسم النادي، رقم الاستقبال، العنوان، ومواعيد العمل الرسمية.
-              </p>
-            </div>
-            <ArrowLeft className="w-4 h-4 text-zinc-500 shrink-0" />
+            <Gift className="w-3.5 h-3.5" />
+            <span>متابعة المكافآت والقسائم</span>
           </button>
         </section>
       )}

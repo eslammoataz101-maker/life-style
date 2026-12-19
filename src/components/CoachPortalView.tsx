@@ -30,6 +30,7 @@ import {
   type CoachPortalSnapshot,
 } from '../services/coachPortalService';
 import { formatTime12Ar } from '../services/scheduleService';
+import { diffDaysBetweenKeys } from '../services/subscriptionsService';
 import {
   getCoachIdForUser,
   type SystemSettings,
@@ -202,6 +203,19 @@ export const CoachPortalView: React.FC<CoachPortalViewProps> = ({
     };
   }, [snapshot]);
 
+  const absentTrainees = useMemo(() => {
+    const members = snapshot?.assignedMembers ?? [];
+    return members
+      .filter((m) => m.active)
+      .map((m) => {
+        const lastKey = m.lastAttendanceAt ? m.lastAttendanceAt.slice(0, 10) : '';
+        const daysSince = lastKey ? Math.max(0, diffDaysBetweenKeys(lastKey, todayKey)) : null;
+        return { member: m, daysSince };
+      })
+      .filter(({ daysSince }) => daysSince === null || daysSince >= 7)
+      .sort((a, b) => (b.daysSince ?? 9999) - (a.daysSince ?? 9999));
+  }, [snapshot?.assignedMembers, todayKey]);
+
   const todayFeedMap = useMemo(() => {
     const map = new Map<string, CoachScheduledClassFeedItem>();
     (snapshot?.todayFeed.items ?? []).forEach((item) => {
@@ -325,47 +339,43 @@ export const CoachPortalView: React.FC<CoachPortalViewProps> = ({
 
   const validShift = snapshot?.todayFeed.validShiftRecord ?? null;
 
+  const gymName = settings?.gymName || 'LIFE STYLE GYM';
+
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="rounded-2xl border border-[#C9A84C]/25 bg-[#0b0b0d] p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-[#C9A84C]/15 text-[#C9A84C] flex items-center justify-center shrink-0">
-            <UserCheck className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-black text-white truncate">
-              مرحباً كابتن {userProfile.fullName}
-            </h1>
-            <p className="text-xs text-zinc-400">
-              بوابة المدرب — متابعة متدربيك المعينين، خطط التمرين، تحضير الحصص، ومستحقاتك.
-            </p>
-          </div>
+      {/* Clean Coach Header */}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-0.5 min-w-0">
+          <p className="text-xs font-medium text-zinc-400 truncate">{gymName}</p>
+          <h1 className="text-xl sm:text-2xl font-bold text-white leading-tight truncate">
+            أهلاً كابتن {userProfile.fullName}
+          </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onNavigate('attendance')}
-            className="min-h-[40px] px-3.5 rounded-xl bg-[#C9A84C] text-black text-xs font-extrabold hover:bg-[#d8ba63] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] flex-1 sm:flex-none px-4 rounded-xl bg-[#C9A84C] text-black text-sm font-bold hover:bg-[#d8ba63] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
           >
-            <QrCode className="w-4 h-4" />
-            <span>{validShift ? 'حالة ورديتي' : 'تسجيل حضور الوردية'}</span>
+            <QrCode className="w-4 h-4 shrink-0" />
+            <span>{validShift ? 'حالة ورديتي' : 'تسجيل حضور'}</span>
           </button>
           <button
             type="button"
             onClick={() => void loadData()}
             disabled={loading}
-            className="min-h-[40px] px-3 rounded-xl border border-zinc-800 bg-black text-xs font-bold text-zinc-200 hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            aria-label="تحديث البيانات"
+            title="تحديث البيانات"
+            className="h-[44px] w-[44px] shrink-0 rounded-xl border border-zinc-800/80 bg-[#0b0b0d] text-zinc-300 hover:border-zinc-700 hover:text-white inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>تحديث</span>
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Sub-navigation Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      {/* Clean Underline Sub-navigation Tabs */}
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-zinc-800/80">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
@@ -374,14 +384,19 @@ export const CoachPortalView: React.FC<CoachPortalViewProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[42px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                active
-                  ? 'bg-[#C9A84C] text-black'
-                  : 'border border-zinc-800 bg-[#0b0b0d] text-zinc-300 hover:border-zinc-700 hover:text-white'
+              aria-current={active ? 'page' : undefined}
+              className={`relative min-h-[44px] px-3 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                active ? 'text-[#C9A84C]' : 'text-zinc-400 hover:text-zinc-100'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
               <span>{tab.label}</span>
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 inset-x-1 h-[2px] rounded-t-full bg-[#C9A84C]"
+                />
+              )}
             </button>
           );
         })}
@@ -390,7 +405,7 @@ export const CoachPortalView: React.FC<CoachPortalViewProps> = ({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-[#A52A2A]/70 bg-[#A52A2A]/15 p-3.5 text-xs text-red-200 flex items-start justify-between gap-2"
+          className="rounded-xl border border-[#A52A2A]/60 bg-[#A52A2A]/10 p-3.5 text-sm text-red-200 flex items-start justify-between gap-2"
         >
           <div className="flex items-start gap-2">
             <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0 mt-0.5" />
@@ -399,7 +414,7 @@ export const CoachPortalView: React.FC<CoachPortalViewProps> = ({
           <button
             type="button"
             onClick={() => setError(null)}
-            className="text-[11px] font-bold text-red-300 hover:text-white cursor-pointer shrink-0"
+            className="text-xs font-semibold text-red-300 hover:text-white cursor-pointer shrink-0"
           >
             إخفاء
           </button>
@@ -407,7 +422,7 @@ export const CoachPortalView: React.FC<CoachPortalViewProps> = ({
       )}
 
       {feedback && (
-        <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 flex items-start justify-between gap-2">
+        <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5 text-sm text-emerald-200 flex items-start justify-between gap-2">
           <div className="flex items-start gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <span>{feedback}</span>
@@ -415,7 +430,7 @@ export const CoachPortalView: React.FC<CoachPortalViewProps> = ({
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-[11px] font-bold text-emerald-300 hover:text-white cursor-pointer shrink-0"
+            className="text-xs font-semibold text-emerald-300 hover:text-white cursor-pointer shrink-0"
           >
             تم
           </button>
@@ -423,231 +438,232 @@ export const CoachPortalView: React.FC<CoachPortalViewProps> = ({
       )}
 
       {loading && !snapshot ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-24 rounded-xl border border-zinc-900 bg-[#0b0b0d] animate-pulse" />
-          ))}
+        <div className="space-y-4 animate-pulse">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-24 rounded-xl border border-zinc-800/80 bg-[#0b0b0d]" />
+            ))}
+          </div>
+          <div className="h-44 rounded-xl border border-zinc-800/80 bg-[#0b0b0d]" />
         </div>
       ) : (
         <>
           {/* TAB 1: OVERVIEW */}
           {activeTab === 'overview' && snapshot && (
             <div className="space-y-6">
-              {/* Targeted Announcements */}
+              {/* Targeted Announcements (auto-hides when empty) */}
               <AnnouncementsBanner currentUser={userProfile} onNavigate={onNavigate} />
 
-              {/* KPI Strip */}
-              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 space-y-1">
-                  <p className="text-xs font-semibold text-zinc-400">متدربوك المعينون</p>
-                  <p className="text-2xl font-black text-white tabular-nums">
+              {/* Compact Summary Row */}
+              <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('trainees')}
+                  className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] hover:border-zinc-700 p-4 text-right space-y-2 transition-colors cursor-pointer"
+                >
+                  <p className="text-xs text-zinc-400">متدربيني</p>
+                  <p className="text-2xl font-bold text-white tabular-nums">
                     {stats.totalAssigned}
                   </p>
-                  <p className="text-[11px] text-emerald-400 tabular-nums">
-                    اشتراك سارٍ: {stats.activeSubCount} متدرب
-                  </p>
-                </div>
+                </button>
 
-                <div className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 space-y-1">
-                  <p className="text-xs font-semibold text-zinc-400">خطط التمرين النشطة</p>
-                  <p className="text-2xl font-black text-[#C9A84C] tabular-nums">
-                    {stats.plansCount}
-                  </p>
-                  <p className="text-[11px] text-zinc-400 tabular-nums">
-                    قوالب محفوظة: {stats.templatesCount}
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 space-y-1">
-                  <p className="text-xs font-semibold text-zinc-400">حصصك هذا الأسبوع</p>
-                  <p className="text-2xl font-black text-white tabular-nums">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('classes')}
+                  className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] hover:border-zinc-700 p-4 text-right space-y-2 transition-colors cursor-pointer"
+                >
+                  <p className="text-xs text-zinc-400">حصص الأسبوع</p>
+                  <p className="text-2xl font-bold text-white tabular-nums">
                     {stats.weekClassesCount}
                   </p>
-                  <p className="text-[11px] text-zinc-400 tabular-nums">
-                    حجز: {stats.totalWeekBooked} · حضور مؤكد: {stats.totalWeekAttended}
-                  </p>
-                </div>
+                </button>
 
-                <div className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 space-y-1">
-                  <p className="text-xs font-semibold text-zinc-400">حالة وردية اليوم</p>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('templates')}
+                  className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] hover:border-zinc-700 p-4 text-right space-y-2 transition-colors cursor-pointer"
+                >
+                  <p className="text-xs text-zinc-400">خطط نشطة</p>
+                  <p className="text-2xl font-bold text-white tabular-nums">
+                    {stats.plansCount}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate('attendance')}
+                  className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] hover:border-zinc-700 p-4 text-right space-y-2 transition-colors cursor-pointer"
+                >
+                  <p className="text-xs text-zinc-400">ورديتي اليوم</p>
                   <p
-                    className={`text-lg font-black ${
-                      validShift ? 'text-emerald-400' : 'text-amber-300'
+                    className={`text-sm font-bold ${
+                      validShift ? 'text-emerald-400' : 'text-[#C9A84C]'
                     }`}
                   >
                     {validShift
                       ? validShift.visitStatus === 'open'
-                        ? 'وردية نشطة الآن ✓'
-                        : 'وردية مسجلة اليوم ✓'
-                      : 'لم تسجل دخول اليوم'}
+                        ? 'نشطة الآن'
+                        : 'مسجّلة اليوم'
+                      : 'لم تسجّل بعد'}
                   </p>
-                  <p className="text-[11px] text-zinc-400 tabular-nums">
-                    {validShift
-                      ? `بتاريخ ${validShift.checkInDate}`
-                      : 'امسح QR الاستقبال عند الوصول'}
-                  </p>
-                </div>
-              </div>
+                </button>
+              </section>
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                {/* Today's Coach Classes & Payroll Confirmation */}
-                <div className="lg:col-span-7 rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 sm:p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-sm font-extrabold text-white flex items-center gap-2">
-                        <CalendarDays className="w-4 h-4 text-[#C9A84C]" />
-                        <span>حصصك اليوم ({todayKey})</span>
-                      </h2>
-                      <p className="text-[11px] text-zinc-400 mt-0.5">
-                        افتح قائمة التحضير لتسجيل حضور أو تغيب الحاجزين، ووثّق تنفيذ الحصة لاحتساب عمولتك.
-                      </p>
-                    </div>
+              {/* Today's Classes */}
+              <section className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                    <CalendarDays className="w-4 h-4 text-zinc-400 shrink-0" />
+                    <span>حصص اليوم</span>
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('classes')}
+                    className="text-xs font-semibold text-[#C9A84C] hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    جدول الأسبوع ←
+                  </button>
+                </div>
+
+                {snapshot.todayFeed.items.length === 0 ? (
+                  <div className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] p-5 text-center space-y-1.5">
+                    <Dumbbell className="w-6 h-6 text-zinc-600 mx-auto" />
+                    <p className="text-sm text-zinc-400">لا توجد حصص مجدولة لك اليوم</p>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] divide-y divide-zinc-800/60 overflow-hidden">
+                    {snapshot.todayFeed.items.map((item) => {
+                      const { gymClass } = item;
+                      const dayBookings = snapshot.weekBookings.filter(
+                        (b) =>
+                          b.classId === gymClass.id &&
+                          b.sessionDate === item.sessionDate &&
+                          b.status !== 'cancelled'
+                      );
+                      const bookedCnt = dayBookings.filter((b) => b.status === 'booked').length;
+                      const attendedCnt = dayBookings.filter((b) => b.status === 'attended').length;
+
+                      return (
+                        <div key={gymClass.id} className="p-4 space-y-3">
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="space-y-0.5">
+                              <p className="text-sm font-bold text-white">{gymClass.title}</p>
+                              <p className="text-xs text-zinc-400 tabular-nums">
+                                {formatTime12Ar(gymClass.startTime)} — {formatTime12Ar(gymClass.endTime)} ·{' '}
+                                {gymClass.room} · {gymClass.sportName}
+                              </p>
+                            </div>
+                            <span
+                              className={`text-xs font-semibold ${
+                                item.deliveredRecord
+                                  ? item.deliveredRecord.status === 'voided'
+                                    ? 'text-[#e05252]'
+                                    : 'text-emerald-400'
+                                  : item.canConfirm
+                                    ? 'text-[#C9A84C]'
+                                    : 'text-zinc-400'
+                              }`}
+                            >
+                              {item.statusLabelAr}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/60">
+                            <span className="text-xs text-zinc-400 tabular-nums">
+                              الحجوزات: <strong className="text-zinc-100">{bookedCnt + attendedCnt}</strong>/{gymClass.capacity}
+                              {' · '}حضر: <strong className="text-emerald-400">{attendedCnt}</strong>
+                            </span>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRosterModalTarget({
+                                    gymClass,
+                                    sessionDate: item.sessionDate,
+                                  })
+                                }
+                                className="min-h-[38px] px-3 rounded-lg border border-zinc-800 bg-black text-xs font-semibold text-zinc-100 hover:border-zinc-700 cursor-pointer whitespace-nowrap"
+                              >
+                                تحضير المشتركين
+                              </button>
+                              {item.canConfirm && (
+                                <button
+                                  type="button"
+                                  disabled={confirmingClassId === gymClass.id}
+                                  onClick={() => void handleConfirmDeliveredClass(item)}
+                                  className="min-h-[38px] px-3 rounded-lg bg-[#C9A84C]/15 border border-[#C9A84C]/40 text-[#C9A84C] text-xs font-semibold hover:bg-[#C9A84C]/25 disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                                >
+                                  {confirmingClassId === gymClass.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>توثيق الحصة</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* My Trainees Who Haven't Visited Recently (hidden when empty) */}
+              {absentTrainees.length > 0 && (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 text-[#e05252] shrink-0" />
+                      <span>متدربون لم يحضروا مؤخراً</span>
+                    </h2>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('classes')}
-                      className="text-xs font-bold text-[#C9A84C] hover:underline cursor-pointer whitespace-nowrap"
+                      onClick={() => setActiveTab('trainees')}
+                      className="text-xs font-semibold text-[#C9A84C] hover:underline cursor-pointer whitespace-nowrap"
                     >
-                      جدول الأسبوع بالكامل ←
+                      عرض الكل ({absentTrainees.length})
                     </button>
                   </div>
 
-                  {snapshot.todayFeed.items.length === 0 ? (
-                    <div className="rounded-xl border border-zinc-900 bg-black p-5 text-center space-y-1.5">
-                      <Dumbbell className="w-7 h-7 text-zinc-700 mx-auto" />
-                      <p className="text-xs font-bold text-zinc-300">
-                        لا توجد حصص مجدولة لك اليوم.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {snapshot.todayFeed.items.map((item) => {
-                        const { gymClass } = item;
-                        const dayBookings = snapshot.weekBookings.filter(
-                          (b) =>
-                            b.classId === gymClass.id &&
-                            b.sessionDate === item.sessionDate &&
-                            b.status !== 'cancelled'
-                        );
-                        const bookedCnt = dayBookings.filter((b) => b.status === 'booked').length;
-                        const attendedCnt = dayBookings.filter((b) => b.status === 'attended').length;
-
-                        return (
-                          <div
-                            key={gymClass.id}
-                            className="rounded-xl border border-zinc-900 bg-black p-4 space-y-3"
-                          >
-                            <div className="flex flex-wrap items-start justify-between gap-2">
-                              <div>
-                                <p className="text-sm font-extrabold text-white">
-                                  {gymClass.title}
-                                </p>
-                                <p className="text-xs text-zinc-400 mt-0.5 tabular-nums">
-                                  {formatTime12Ar(gymClass.startTime)} — {formatTime12Ar(gymClass.endTime)} ·{' '}
-                                  {gymClass.room} · {gymClass.sportName}
-                                </p>
-                              </div>
-                              <span
-                                className={`text-[11px] font-bold ${
-                                  item.deliveredRecord
-                                    ? item.deliveredRecord.status === 'voided'
-                                      ? 'text-red-400'
-                                      : 'text-emerald-400'
-                                    : item.canConfirm
-                                      ? 'text-[#C9A84C]'
-                                      : 'text-zinc-400'
-                                }`}
-                              >
-                                {item.statusLabelAr}
-                              </span>
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-900 pt-3">
-                              <span className="text-xs text-zinc-400 tabular-nums">
-                                الحجوزات: <strong className="text-white">{bookedCnt + attendedCnt}</strong> /{' '}
-                                {gymClass.capacity} · حضر فعلياً:{' '}
-                                <strong className="text-emerald-400">{attendedCnt}</strong>
-                              </span>
-
-                              <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setRosterModalTarget({
-                                      gymClass,
-                                      sessionDate: item.sessionDate,
-                                    })
-                                  }
-                                  className="min-h-[36px] px-3 rounded-lg border border-zinc-800 text-xs font-bold text-zinc-200 hover:border-[#C9A84C] hover:text-[#C9A84C] cursor-pointer whitespace-nowrap"
-                                >
-                                  تحضير المشتركين
-                                </button>
-                                {item.canConfirm && (
-                                  <button
-                                    type="button"
-                                    disabled={confirmingClassId === gymClass.id}
-                                    onClick={() => void handleConfirmDeliveredClass(item)}
-                                    className="min-h-[36px] px-3 rounded-lg bg-[#C9A84C] text-black text-xs font-extrabold hover:bg-[#d8b95c] disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                                  >
-                                    {confirmingClassId === gymClass.id ? (
-                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                    ) : (
-                                      <CheckCircle2 className="w-3.5 h-3.5" />
-                                    )}
-                                    <span>توثيق الحصة للرواتب</span>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Quick Actions + Live Crowd */}
-                <div className="lg:col-span-5 space-y-4">
-                  <GymCrowdCard currentUser={userProfile} />
-
-                  <div className="rounded-xl border border-zinc-900 bg-[#0b0b0d] p-4 space-y-3">
-                    <h2 className="text-sm font-extrabold text-white">إجراءات سريعة</h2>
-                    <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('trainees')}
-                        className="min-h-[44px] px-3 rounded-xl border border-zinc-800 bg-black text-xs font-bold text-zinc-200 hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 cursor-pointer"
+                  <div className="rounded-xl border border-zinc-800/80 bg-[#0b0b0d] divide-y divide-zinc-800/60 overflow-hidden">
+                    {absentTrainees.slice(0, 5).map(({ member, daysSince }) => (
+                      <div
+                        key={member.id}
+                        className="p-4 flex items-center justify-between gap-3"
                       >
-                        <Users className="w-4 h-4 text-[#C9A84C] shrink-0" />
-                        <span className="truncate">متابعة متدربيّ</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('templates')}
-                        className="min-h-[44px] px-3 rounded-xl border border-zinc-800 bg-black text-xs font-bold text-zinc-200 hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <BookTemplate className="w-4 h-4 text-[#C9A84C] shrink-0" />
-                        <span className="truncate">قوالب التمرين</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('messages')}
-                        className="min-h-[44px] px-3 rounded-xl border border-zinc-800 bg-black text-xs font-bold text-zinc-200 hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <MessageSquarePlus className="w-4 h-4 text-[#C9A84C] shrink-0" />
-                        <span className="truncate">مراسلة المتدربين</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('earnings')}
-                        className="min-h-[44px] px-3 rounded-xl border border-zinc-800 bg-black text-xs font-bold text-zinc-200 hover:border-[#C9A84C] hover:text-[#C9A84C] inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <Banknote className="w-4 h-4 text-[#C9A84C] shrink-0" />
-                        <span className="truncate">كشف مستحقاتي</span>
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => setProfileMemberId(member.id)}
+                          className="min-w-0 flex-1 text-right cursor-pointer"
+                        >
+                          <p className="text-sm font-semibold text-white truncate">
+                            {member.fullName}
+                          </p>
+                          <p className="text-xs text-zinc-400 tabular-nums mt-0.5">
+                            {daysSince === null
+                              ? 'لم يسجّل حضوراً بعد'
+                              : `آخر حضور قبل ${daysSince} يوم`}
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openDirectMessageToTrainee(member)}
+                          className="min-h-[36px] px-3 rounded-lg border border-zinc-800 bg-black text-xs font-semibold text-zinc-200 hover:border-zinc-700 hover:text-white inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <MessageSquarePlus className="w-3.5 h-3.5" />
+                          <span>رسالة</span>
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                </div>
-              </div>
+                </section>
+              )}
+
+              {/* Live Gym Crowd */}
+              <GymCrowdCard currentUser={userProfile} compact />
             </div>
           )}
 

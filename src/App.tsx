@@ -1,45 +1,32 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import {
-  AlertCircle,
-  Banknote,
-  BarChart3,
-  Bell,
-  CalendarDays,
-  Contact,
-  CreditCard,
-  Dumbbell,
-  Gift,
-  LayoutDashboard,
-  LogOut,
-  MoreHorizontal,
-  QrCode,
-  RotateCcw,
-  Settings,
-  ShieldCheck,
-  Ticket,
-  Trophy,
-  UserCheck,
-  UserCircle,
-  UserPlus,
-  Users,
-  Video,
-  Wallet,
-  X,
-} from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Bell, RotateCcw, Search } from 'lucide-react';
 import {
   FirstRunSetupScreen,
   ForcedPasswordChangeScreen,
   LoginScreen,
 } from './components/AuthGate';
+import { BottomNav } from './components/BottomNav';
 import { BrandLogo } from './components/BrandLogo';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { GlobalSearchSheet } from './components/GlobalSearchSheet';
+import { HeaderAvatarMenu } from './components/HeaderAvatarMenu';
 import { OfflineBanner } from './components/OfflineBanner';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import type { Phase1Tab } from './components/RoleOverviewView';
+import { SidebarNav } from './components/SidebarNav';
+import {
+  type AppRouteId,
+  type NavBadges,
+  getRouteConfig,
+  getRouteHash,
+  getRouteLabel,
+  isRouteAllowed,
+  loadLastVisitedRoute,
+  parseRouteFromLocation,
+  saveLastVisitedRoute,
+} from './config/navigation';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { subscribeNewJoinRequestsCount } from './services/joinRequestsService';
 import { subscribeMyUnreadNotificationCount } from './services/notificationsService';
-import { ROLE_LABELS_AR } from './types/auth';
 
 // Code-split workspace views for smaller initial JS payload
 const RoleOverviewView = lazy(() =>
@@ -108,18 +95,15 @@ const ProfileView = lazy(() =>
 const NotificationsView = lazy(() =>
   import('./components/NotificationsView').then((m) => ({ default: m.NotificationsView }))
 );
-
-interface NavItem {
-  id: Phase1Tab;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
+const MoreView = lazy(() =>
+  import('./components/MoreView').then((m) => ({ default: m.MoreView }))
+);
 
 const ViewLoadingFallback: React.FC = () => (
-  <div className="space-y-4 py-4 animate-pulse">
-    <div className="h-7 w-48 rounded bg-zinc-900" />
-    <div className="h-4 w-72 rounded bg-zinc-900" />
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+  <div className="space-y-4 py-2 animate-pulse">
+    <div className="h-7 w-44 rounded-lg bg-zinc-900" />
+    <div className="h-4 w-64 rounded-lg bg-zinc-900" />
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2">
       {[1, 2, 3, 4].map((i) => (
         <div key={i} className="h-24 rounded-xl bg-[#0b0b0d] border border-zinc-900" />
       ))}
@@ -137,12 +121,24 @@ const WorkspaceShell: React.FC = () => {
     logout,
     refreshSystemState,
   } = useAuth();
-  const [activeTab, setActiveTab] = useState<Phase1Tab>('overview');
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<AppRouteId>('overview');
+  const [lastContentTab, setLastContentTab] = useState<AppRouteId>('overview');
   const [summaryVersion, setSummaryVersion] = useState(0);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [newJoinRequestsCount, setNewJoinRequestsCount] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [pendingMemberId, setPendingMemberId] = useState<string | null>(null);
+  const hydratedUidRef = useRef<string | null>(null);
 
+  const badges: NavBadges = useMemo(
+    () => ({
+      newJoinRequests: newJoinRequestsCount,
+      unreadNotifications: unreadNotifCount,
+    }),
+    [newJoinRequestsCount, unreadNotifCount]
+  );
+
+  // Subscribe to badge counters for authorized users
   useEffect(() => {
     if (!userProfile || !userProfile.active || userProfile.mustChangePassword) {
       setUnreadNotifCount(0);
@@ -157,73 +153,125 @@ const WorkspaceShell: React.FC = () => {
     };
   }, [userProfile]);
 
-  const navItems: NavItem[] = useMemo(() => {
-    if (!userProfile) return [];
-    const membersLabel =
-      userProfile.role === 'coach'
-        ? 'متدربوك'
-        : userProfile.role === 'trainee'
-          ? 'عضويتي'
-          : 'الأعضاء';
+  // Restore initial route once per authenticated user: URL hash > last visited route > overview
+  useEffect(() => {
+    if (!userProfile || !userProfile.active || userProfile.mustChangePassword) {
+      hydratedUidRef.current = null;
+      return;
+    }
+    if (hydratedUidRef.current === userProfile.uid) return;
+    hydratedUidRef.current = userProfile.uid;
 
-    const items: NavItem[] = [
-      {
-        id: 'overview',
-        label: userProfile.role === 'trainee' || userProfile.role === 'coach' ? 'بوابتي' : 'الرئيسية',
-        icon: LayoutDashboard,
-      },
-      { id: 'attendance', label: 'الحضور', icon: QrCode },
-      { id: 'members', label: membersLabel, icon: Contact },
-      { id: 'subscriptions', label: 'الاشتراكات', icon: CreditCard },
-      { id: 'schedule', label: 'الجدول', icon: CalendarDays },
-    ];
-    if (userProfile.role === 'admin' || userProfile.role === 'staff') {
-      items.push(
-        { id: 'joinRequests', label: 'طلبات الانضمام', icon: UserPlus },
-        { id: 'finance', label: 'المالية', icon: Wallet },
-        { id: 'coaches', label: 'المدربون', icon: UserCheck },
-        { id: 'reports', label: 'التقارير', icon: BarChart3 }
-      );
-    } else if (userProfile.role === 'coach') {
-      items.push({ id: 'earnings', label: 'مستحقاتي', icon: Banknote });
+    const isWide =
+      typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches;
+
+    const fromHash = parseRouteFromLocation();
+    const fromStorage = loadLastVisitedRoute(userProfile.uid);
+
+    let initial: AppRouteId = 'overview';
+    if (fromHash && isRouteAllowed(fromHash, userProfile.role)) {
+      initial = fromHash === 'more' && isWide ? 'overview' : fromHash;
+    } else if (fromStorage && isRouteAllowed(fromStorage, userProfile.role)) {
+      initial = fromStorage === 'more' && isWide ? 'overview' : fromStorage;
     }
-    items.push(
-      { id: 'exercises', label: 'التمارين', icon: Video },
-      { id: 'community', label: 'التحديات', icon: Trophy },
-      ...(userProfile.role !== 'coach'
-        ? [{ id: 'rewards' as Phase1Tab, label: 'المكافآت', icon: Gift }]
-        : []),
-      { id: 'sports', label: 'الأنشطة', icon: Dumbbell },
-      { id: 'plans', label: 'الباقات', icon: Ticket },
-      { id: 'notifications', label: 'الإشعارات', icon: Bell }
-    );
-    if (userProfile.role === 'admin') {
-      items.push(
-        { id: 'users', label: 'الحسابات', icon: Users },
-        { id: 'audit', label: 'التدقيق', icon: ShieldCheck },
-        { id: 'settings', label: 'الإعدادات', icon: Settings }
-      );
-    } else if (userProfile.role === 'staff') {
-      items.push({ id: 'users', label: 'الحسابات', icon: Users });
+
+    setActiveTab(initial);
+    setLastContentTab(initial !== 'more' ? initial : 'overview');
+    const targetHash = getRouteHash(initial);
+    if (typeof window !== 'undefined' && window.location.hash !== targetHash) {
+      window.history.replaceState({ route: initial }, '', targetHash);
     }
-    items.push({ id: 'profile', label: 'ملفي', icon: UserCircle });
-    return items;
   }, [userProfile]);
 
+  // Sync route changes with browser Back/Forward and hash deep links
   useEffect(() => {
-    if (!mobileMoreOpen) return;
+    if (!userProfile || !userProfile.active || userProfile.mustChangePassword) return;
+    const handleHistoryChange = () => {
+      const parsed = parseRouteFromLocation();
+      if (!parsed) {
+        setActiveTab('overview');
+        return;
+      }
+      if (!isRouteAllowed(parsed, userProfile.role)) {
+        setActiveTab('overview');
+        return;
+      }
+      const isWide = window.matchMedia('(min-width: 768px)').matches;
+      const resolved = parsed === 'more' && isWide ? 'overview' : parsed;
+      setActiveTab(resolved);
+      if (resolved !== 'more') {
+        setLastContentTab(resolved);
+      }
+    };
+    window.addEventListener('popstate', handleHistoryChange);
+    window.addEventListener('hashchange', handleHistoryChange);
+    return () => {
+      window.removeEventListener('popstate', handleHistoryChange);
+      window.removeEventListener('hashchange', handleHistoryChange);
+    };
+  }, [userProfile]);
+
+  // If viewport grows to md+ while on mobile-only "more", gracefully switch to overview
+  useEffect(() => {
+    if (!userProfile || typeof window === 'undefined') return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const handleChange = (e: MediaQueryListEvent) => {
+      if (e.matches) {
+        setActiveTab((prev) => {
+          if (prev !== 'more') return prev;
+          window.history.replaceState({ route: 'overview' }, '', getRouteHash('overview'));
+          return 'overview';
+        });
+      }
+    };
+    mq.addEventListener('change', handleChange);
+    return () => mq.removeEventListener('change', handleChange);
+  }, [userProfile]);
+
+  const navigateTo = useCallback(
+    (tab: AppRouteId) => {
+      if (!userProfile) return;
+      const target: AppRouteId = isRouteAllowed(tab, userProfile.role) ? tab : 'overview';
+      setActiveTab(target);
+      if (target !== 'more') {
+        setLastContentTab(target);
+      }
+      saveLastVisitedRoute(userProfile.uid, target);
+      if (typeof window !== 'undefined') {
+        const nextHash = getRouteHash(target);
+        if (window.location.hash !== nextHash) {
+          window.history.pushState({ route: target }, '', nextHash);
+        }
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    },
+    [userProfile]
+  );
+
+  // Global Ctrl+K / Cmd+K shortcut for search sheet
+  useEffect(() => {
+    if (!userProfile || !userProfile.active || userProfile.mustChangePassword) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileMoreOpen(false);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileMoreOpen]);
+  }, [userProfile]);
 
-  const safeTab = navItems.some((item) => item.id === activeTab) ? activeTab : 'overview';
-  const hasOverflowNav = navItems.length > 5;
-  const primaryMobileNav = hasOverflowNav ? navItems.slice(0, 4) : navItems;
-  const overflowMobileNav = hasOverflowNav ? navItems.slice(4) : [];
-  const isOverflowTabActive = overflowMobileNav.some((item) => item.id === safeTab);
+  const handleOpenMemberFromSearch = useCallback(
+    (memberId: string) => {
+      setPendingMemberId(memberId);
+      navigateTo('members');
+    },
+    [navigateTo]
+  );
+
+  const handlePendingMemberHandled = useCallback(() => {
+    setPendingMemberId(null);
+  }, []);
 
   if (initError) {
     return (
@@ -268,366 +316,230 @@ const WorkspaceShell: React.FC = () => {
     return <ForcedPasswordChangeScreen />;
   }
 
+  const safeTab: AppRouteId = isRouteAllowed(activeTab, userProfile.role)
+    ? activeTab
+    : 'overview';
+  const activeRouteCfg = getRouteConfig(safeTab);
+  const currentPageTitle = activeRouteCfg
+    ? getRouteLabel(activeRouteCfg, userProfile.role)
+    : 'الرئيسية';
   const gymName = settings?.gymName || 'LIFE STYLE GYM';
 
   return (
-    <div className="min-h-dvh bg-black text-white flex flex-col lg:flex-row">
-      {/* Desktop Sidebar at lg+ (1024px+ up to 1920px+) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 xl:w-72 shrink-0 border-l border-zinc-900 bg-[#070709] sticky top-0 h-dvh pt-safe pb-safe">
-        <div className="h-16 px-5 flex items-center border-b border-zinc-900">
-          <BrandLogo size="sm" responsiveCompact={false} />
-        </div>
-
-        <nav className="flex-1 p-3.5 space-y-1 overflow-y-auto" aria-label="التنقل الرئيسي">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = safeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full min-h-[44px] px-3.5 rounded-lg flex items-center gap-3 text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-[#C9A84C] text-black font-bold'
-                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate flex-1 text-right">{item.label}</span>
-                {item.id === 'notifications' && unreadNotifCount > 0 && (
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
-                      active ? 'bg-black/25 text-black' : 'bg-[#A52A2A] text-white'
-                    }`}
-                  >
-                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
-                  </span>
-                )}
-                {item.id === 'joinRequests' && newJoinRequestsCount > 0 && (
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
-                      active ? 'bg-black/25 text-black' : 'bg-[#A52A2A] text-white'
-                    }`}
-                  >
-                    {newJoinRequestsCount > 99 ? '99+' : newJoinRequestsCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="p-4 border-t border-zinc-900 space-y-3">
-          <div className="flex items-center gap-3">
-            {userProfile.photoUrl ? (
-              <img
-                src={userProfile.photoUrl}
-                alt={userProfile.fullName}
-                referrerPolicy="no-referrer"
-                className="w-9 h-9 rounded-full object-cover border border-zinc-800 shrink-0"
-              />
-            ) : (
-              <div className="w-9 h-9 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center text-xs font-bold text-[#C9A84C] shrink-0">
-                {userProfile.fullName.slice(0, 1)}
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-white truncate">{userProfile.fullName}</p>
-              <p className="text-[11px] text-zinc-400 truncate">
-                {ROLE_LABELS_AR[userProfile.role]}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void logout()}
-            className="w-full min-h-[40px] px-3 rounded-lg border border-zinc-800 text-xs font-semibold text-zinc-300 hover:text-[#e05252] hover:border-[#A52A2A]/60 inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>تسجيل الخروج</span>
-          </button>
-        </div>
-      </aside>
+    <div className="min-h-dvh bg-black text-white flex flex-col md:flex-row">
+      {/* Tablet & Desktop (md+) Right-side RTL Collapsible Sidebar */}
+      <SidebarNav
+        userProfile={userProfile}
+        activeTab={safeTab}
+        badges={badges}
+        onNavigate={navigateTo}
+      />
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Compact Top Bar with safe-area top/horizontal insets */}
-        <header className="sticky top-0 z-30 pt-safe px-safe border-b border-zinc-900 bg-black/90 backdrop-blur-md">
-          <div className="h-14 lg:h-16 px-3 min-[360px]:px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5 max-w-[1600px] mx-auto w-full">
+        {/* Clean Top Header with Global Search, Notifications Bell, and Avatar Menu */}
+        <header className="sticky top-0 z-30 pt-safe px-safe border-b border-zinc-800/80 bg-black/90 backdrop-blur-md">
+          <div className="h-14 md:h-16 px-3 min-[360px]:px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2.5 max-w-[1600px] mx-auto w-full">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="lg:hidden">
+              <div className="md:hidden">
                 <BrandLogo size="sm" responsiveCompact />
               </div>
-              <span className="hidden lg:inline text-sm font-semibold text-zinc-300 truncate">
-                {navItems.find((i) => i.id === safeTab)?.label}
+              <span className="hidden md:inline text-sm font-bold text-zinc-100 truncate">
+                {currentPageTitle}
               </span>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Global Search Trigger (compact icon on mobile, input-like trigger on lg+) */}
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab('notifications');
-                  setMobileMoreOpen(false);
-                }}
+                onClick={() => setSearchOpen(true)}
+                aria-label="بحث سريع"
+                className="h-10 min-w-[40px] lg:w-56 xl:w-64 px-2.5 lg:px-3 rounded-lg border border-zinc-800/80 bg-[#0b0b0d] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 inline-flex items-center justify-center lg:justify-between gap-2 transition-colors cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <Search className="w-4 h-4 shrink-0" />
+                  <span className="hidden lg:inline text-xs truncate">
+                    ابحث عن عضو أو صفحة...
+                  </span>
+                </span>
+                <kbd
+                  dir="ltr"
+                  className="hidden lg:inline-flex items-center rounded border border-zinc-800 px-1.5 py-0.5 text-[10px] font-mono-num text-zinc-500 shrink-0"
+                >
+                  Ctrl+K
+                </kbd>
+              </button>
+
+              <PWAInstallButton compact />
+
+              <button
+                type="button"
+                onClick={() => navigateTo('notifications')}
                 aria-label={
                   unreadNotifCount > 0
                     ? `الإشعارات (${unreadNotifCount} غير مقروء)`
                     : 'الإشعارات'
                 }
-                className={`relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                className={`relative h-10 w-10 flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
                   safeTab === 'notifications'
-                    ? 'border-[#C9A84C] bg-[#C9A84C]/15 text-[#C9A84C]'
-                    : 'border-zinc-800 bg-[#0b0b0d] text-zinc-200 hover:border-[#C9A84C] hover:text-[#C9A84C]'
+                    ? 'border-[#C9A84C]/60 bg-[#C9A84C]/12 text-[#C9A84C]'
+                    : 'border-zinc-800/80 bg-[#0b0b0d] text-zinc-200 hover:border-zinc-700 hover:text-white'
                 }`}
               >
                 <Bell className="w-4 h-4" />
                 {unreadNotifCount > 0 && (
-                  <span className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#A52A2A] text-white text-[10px] font-black flex items-center justify-center tabular-nums">
+                  <span className="absolute -top-1.5 -left-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#A52A2A] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
                     {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
                   </span>
                 )}
               </button>
-              <PWAInstallButton compact />
-              <button
-                type="button"
-                onClick={() => void logout()}
-                className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-zinc-800 text-zinc-300 hover:text-[#e05252] cursor-pointer"
-                aria-label="تسجيل الخروج"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+
+              <HeaderAvatarMenu
+                userProfile={userProfile}
+                activeTab={safeTab}
+                onNavigate={navigateTo}
+                onLogout={() => void logout()}
+              />
             </div>
           </div>
         </header>
 
-        {/* Active View Content (fluid up to 1600px on 1920px+ screens) */}
-        <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 min-[360px]:px-4 sm:px-6 lg:px-8 py-5 sm:py-6 bottom-nav-offset lg:pb-10 px-safe min-w-0">
-          <Suspense fallback={<ViewLoadingFallback />}>
-            {safeTab === 'overview' &&
-              (userProfile.role === 'trainee' ? (
-                <TraineePortalView
-                  userProfile={userProfile}
-                  settings={settings}
-                  onNavigate={setActiveTab}
-                />
-              ) : userProfile.role === 'coach' ? (
-                <CoachPortalView
-                  userProfile={userProfile}
-                  settings={settings}
-                  onNavigate={setActiveTab}
-                />
-              ) : (
-                <RoleOverviewView
-                  userProfile={userProfile}
-                  gymName={gymName}
-                  onNavigate={setActiveTab}
-                  summaryVersion={summaryVersion}
-                  newJoinRequestsCount={newJoinRequestsCount}
-                />
-              ))}
-            {safeTab === 'attendance' && (
-              <AttendanceView
-                currentUser={userProfile}
-                settings={settings}
-                onDataChanged={() => setSummaryVersion((v) => v + 1)}
-              />
-            )}
-            {safeTab === 'members' && (
-              <MembersView
-                currentUser={userProfile}
-                onDataChanged={() => setSummaryVersion((v) => v + 1)}
-              />
-            )}
-            {safeTab === 'joinRequests' &&
-              (userProfile.role === 'admin' || userProfile.role === 'staff') && (
-                <JoinRequestsView
+        {/* Active View Content */}
+        <main className="flex-1 w-full max-w-[1600px] mx-auto px-3 min-[360px]:px-4 sm:px-6 lg:px-8 py-4 sm:py-6 bottom-nav-offset md:pb-10 px-safe min-w-0">
+          <div key={safeTab} className="lsg-page-enter">
+            <Suspense fallback={<ViewLoadingFallback />}>
+              {safeTab === 'overview' &&
+                (userProfile.role === 'trainee' ? (
+                  <TraineePortalView
+                    userProfile={userProfile}
+                    settings={settings}
+                    onNavigate={navigateTo}
+                  />
+                ) : userProfile.role === 'coach' ? (
+                  <CoachPortalView
+                    userProfile={userProfile}
+                    settings={settings}
+                    onNavigate={navigateTo}
+                  />
+                ) : (
+                  <RoleOverviewView
+                    userProfile={userProfile}
+                    gymName={gymName}
+                    onNavigate={navigateTo}
+                    summaryVersion={summaryVersion}
+                    newJoinRequestsCount={newJoinRequestsCount}
+                  />
+                ))}
+              {safeTab === 'more' && (
+                <div className="md:hidden">
+                  <MoreView
+                    role={userProfile.role}
+                    currentContentTab={lastContentTab}
+                    badges={badges}
+                    onNavigate={navigateTo}
+                  />
+                </div>
+              )}
+              {safeTab === 'attendance' && (
+                <AttendanceView
                   currentUser={userProfile}
                   settings={settings}
                   onDataChanged={() => setSummaryVersion((v) => v + 1)}
                 />
               )}
-            {safeTab === 'subscriptions' && (
-              <SubscriptionsView
-                currentUser={userProfile}
-                settings={settings}
-                onDataChanged={() => setSummaryVersion((v) => v + 1)}
-              />
-            )}
-            {safeTab === 'schedule' && (
-              <ScheduleView
-                currentUser={userProfile}
-                onDataChanged={() => setSummaryVersion((v) => v + 1)}
-              />
-            )}
-            {safeTab === 'finance' &&
-              (userProfile.role === 'admin' || userProfile.role === 'staff') && (
-                <FinanceView currentUser={userProfile} settings={settings} />
+              {safeTab === 'members' && (
+                <MembersView
+                  currentUser={userProfile}
+                  onDataChanged={() => setSummaryVersion((v) => v + 1)}
+                  initialMemberId={pendingMemberId}
+                  onInitialMemberHandled={handlePendingMemberHandled}
+                />
               )}
-            {safeTab === 'earnings' && userProfile.role === 'coach' && (
-              <CoachEarningsView currentUser={userProfile} settings={settings} />
-            )}
-            {safeTab === 'coaches' &&
-              (userProfile.role === 'admin' || userProfile.role === 'staff') && (
-                <CoachesView
+              {safeTab === 'joinRequests' &&
+                (userProfile.role === 'admin' || userProfile.role === 'staff') && (
+                  <JoinRequestsView
+                    currentUser={userProfile}
+                    settings={settings}
+                    onDataChanged={() => setSummaryVersion((v) => v + 1)}
+                  />
+                )}
+              {safeTab === 'subscriptions' && (
+                <SubscriptionsView
+                  currentUser={userProfile}
+                  settings={settings}
+                  onDataChanged={() => setSummaryVersion((v) => v + 1)}
+                />
+              )}
+              {safeTab === 'schedule' && (
+                <ScheduleView
                   currentUser={userProfile}
                   onDataChanged={() => setSummaryVersion((v) => v + 1)}
                 />
               )}
-            {safeTab === 'reports' &&
-              (userProfile.role === 'admin' || userProfile.role === 'staff') && (
-                <ReportsView currentUser={userProfile} />
+              {safeTab === 'finance' &&
+                (userProfile.role === 'admin' || userProfile.role === 'staff') && (
+                  <FinanceView currentUser={userProfile} settings={settings} />
+                )}
+              {safeTab === 'earnings' && userProfile.role === 'coach' && (
+                <CoachEarningsView currentUser={userProfile} settings={settings} />
               )}
-            {safeTab === 'exercises' && <ExerciseLibraryView currentUser={userProfile} />}
-            {safeTab === 'community' && <CommunityView currentUser={userProfile} />}
-            {safeTab === 'rewards' && userProfile.role !== 'coach' && (
-              <RewardsView
-                currentUser={userProfile}
-                onDataChanged={() => setSummaryVersion((v) => v + 1)}
-              />
-            )}
-            {safeTab === 'sports' && <SportsView currentUser={userProfile} />}
-            {safeTab === 'plans' && <PlansView currentUser={userProfile} />}
-            {safeTab === 'users' && userProfile.role !== 'trainee' && (
-              <UsersManagementView
-                currentUser={userProfile}
-                onDataChanged={() => setSummaryVersion((v) => v + 1)}
-              />
-            )}
-            {safeTab === 'audit' && userProfile.role === 'admin' && <AuditLogView />}
-            {safeTab === 'settings' && userProfile.role === 'admin' && (
-              <SettingsView adminProfile={userProfile} />
-            )}
-            {safeTab === 'notifications' && (
-              <NotificationsView currentUser={userProfile} onNavigate={setActiveTab} />
-            )}
-            {safeTab === 'profile' && <ProfileView userProfile={userProfile} />}
-          </Suspense>
+              {safeTab === 'coaches' &&
+                (userProfile.role === 'admin' || userProfile.role === 'staff') && (
+                  <CoachesView
+                    currentUser={userProfile}
+                    onDataChanged={() => setSummaryVersion((v) => v + 1)}
+                  />
+                )}
+              {safeTab === 'reports' &&
+                (userProfile.role === 'admin' || userProfile.role === 'staff') && (
+                  <ReportsView currentUser={userProfile} />
+                )}
+              {safeTab === 'exercises' && <ExerciseLibraryView currentUser={userProfile} />}
+              {safeTab === 'community' && <CommunityView currentUser={userProfile} />}
+              {safeTab === 'rewards' && userProfile.role !== 'coach' && (
+                <RewardsView
+                  currentUser={userProfile}
+                  onDataChanged={() => setSummaryVersion((v) => v + 1)}
+                />
+              )}
+              {safeTab === 'sports' && <SportsView currentUser={userProfile} />}
+              {safeTab === 'plans' && <PlansView currentUser={userProfile} />}
+              {safeTab === 'users' && userProfile.role !== 'trainee' && (
+                <UsersManagementView
+                  currentUser={userProfile}
+                  onDataChanged={() => setSummaryVersion((v) => v + 1)}
+                />
+              )}
+              {safeTab === 'audit' && userProfile.role === 'admin' && <AuditLogView />}
+              {safeTab === 'settings' && userProfile.role === 'admin' && (
+                <SettingsView adminProfile={userProfile} />
+              )}
+              {safeTab === 'notifications' && (
+                <NotificationsView currentUser={userProfile} onNavigate={navigateTo} />
+              )}
+              {safeTab === 'profile' && <ProfileView userProfile={userProfile} />}
+            </Suspense>
+          </div>
         </main>
       </div>
 
-      {/* Mobile & Tablet (< lg) Fixed Bottom Navigation with safe-area bottom inset */}
-      <nav
-        aria-label="التنقل السريع"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 pb-safe px-safe border-t border-zinc-900 bg-black/95 backdrop-blur-md"
-      >
-        <div className="h-16 flex items-center justify-around gap-0.5 px-1 min-[360px]:px-2 max-w-2xl mx-auto">
-          {primaryMobileNav.map((item) => {
-            const Icon = item.icon;
-            const active = safeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(item.id);
-                  setMobileMoreOpen(false);
-                }}
-                className={`min-h-[44px] flex-1 min-w-[44px] px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-                  active ? 'text-[#C9A84C]' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                <Icon className="w-5 h-5 shrink-0" />
-                <span className="text-[10px] font-semibold truncate max-w-full">
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
+      {/* Mobile (< md) Equal-Width 5-Item Bottom Navigation */}
+      <BottomNav
+        role={userProfile.role}
+        activeTab={safeTab}
+        badges={badges}
+        onNavigate={navigateTo}
+      />
 
-          {hasOverflowNav && (
-            <button
-              type="button"
-              onClick={() => setMobileMoreOpen(true)}
-              aria-expanded={mobileMoreOpen}
-              aria-haspopup="dialog"
-              className={`min-h-[44px] flex-1 min-w-[44px] px-1 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-                isOverflowTabActive || mobileMoreOpen
-                  ? 'text-[#C9A84C]'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <MoreHorizontal className="w-5 h-5 shrink-0" />
-              <span className="text-[10px] font-semibold truncate max-w-full">المزيد</span>
-            </button>
-          )}
-        </div>
-      </nav>
-
-      {/* Mobile More Navigation Sheet (top-scrolling on short screens, Escape-dismissible) */}
-      {mobileMoreOpen && hasOverflowNav && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="mobile-more-nav-title"
-          className="lg:hidden fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm p-3 sm:p-4 pt-safe pb-safe"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setMobileMoreOpen(false);
-          }}
-        >
-          <div className="min-h-full flex items-start justify-center py-6">
-            <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-[#0b0b0d] overflow-hidden">
-              <div className="flex items-center justify-between px-4 py-3.5 border-b border-zinc-900">
-                <h2 id="mobile-more-nav-title" className="text-sm font-bold text-white">
-                  الأقسام الإضافية
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setMobileMoreOpen(false)}
-                  aria-label="إغلاق القائمة"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <div className="p-3 grid grid-cols-1 min-[320px]:grid-cols-2 gap-2">
-                {overflowMobileNav.map((item) => {
-                  const Icon = item.icon;
-                  const active = safeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(item.id);
-                        setMobileMoreOpen(false);
-                      }}
-                      className={`min-h-[48px] px-3.5 rounded-lg border flex items-center gap-2.5 text-xs font-bold transition-colors cursor-pointer ${
-                        active
-                          ? 'border-[#C9A84C] bg-[#C9A84C] text-black'
-                          : 'border-zinc-900 bg-black text-zinc-200 hover:border-zinc-700'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate flex-1 text-right">{item.label}</span>
-                      {item.id === 'notifications' && unreadNotifCount > 0 && (
-                        <span
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
-                            active ? 'bg-black/25 text-black' : 'bg-[#A52A2A] text-white'
-                          }`}
-                        >
-                          {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
-                        </span>
-                      )}
-                      {item.id === 'joinRequests' && newJoinRequestsCount > 0 && (
-                        <span
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
-                            active ? 'bg-black/25 text-black' : 'bg-[#A52A2A] text-white'
-                          }`}
-                        >
-                          {newJoinRequestsCount > 99 ? '99+' : newJoinRequestsCount}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Global Quick Search Sheet (Header button / Ctrl+K) */}
+      <GlobalSearchSheet
+        open={searchOpen}
+        userProfile={userProfile}
+        onClose={() => setSearchOpen(false)}
+        onNavigate={navigateTo}
+        onOpenMember={handleOpenMemberFromSearch}
+      />
     </div>
   );
 };

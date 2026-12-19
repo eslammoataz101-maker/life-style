@@ -48,6 +48,8 @@ import {
 interface MembersViewProps {
   currentUser: UserAccount;
   onDataChanged?: () => void;
+  initialMemberId?: string | null;
+  onInitialMemberHandled?: () => void;
 }
 
 const STATUS_TABS: { value: MemberStatusFilter; label: string }[] = [
@@ -62,6 +64,8 @@ const STATUS_TABS: { value: MemberStatusFilter; label: string }[] = [
 export const MembersView: React.FC<MembersViewProps> = ({
   currentUser,
   onDataChanged,
+  initialMemberId,
+  onInitialMemberHandled,
 }) => {
   const isAdminOrStaff = currentUser.role === 'admin' || currentUser.role === 'staff';
   const isCoach = currentUser.role === 'coach';
@@ -69,6 +73,14 @@ export const MembersView: React.FC<MembersViewProps> = ({
 
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [selectedInitialMember, setSelectedInitialMember] = useState<MemberProfile | null>(null);
+
+  useEffect(() => {
+    if (initialMemberId) {
+      setSelectedMemberId(initialMemberId);
+      setSelectedInitialMember(null);
+      onInitialMemberHandled?.();
+    }
+  }, [initialMemberId, onInitialMemberHandled]);
 
   const [statusFilter, setStatusFilter] = useState<MemberStatusFilter>('all');
   const [sportFilter, setSportFilter] = useState<string>('all');

@@ -1,0 +1,549 @@
+import type { ComponentType } from 'react';
+import {
+  Banknote,
+  BarChart3,
+  Bell,
+  CalendarDays,
+  Contact,
+  CreditCard,
+  Dumbbell,
+  Gift,
+  LayoutDashboard,
+  MoreHorizontal,
+  QrCode,
+  Settings,
+  ShieldCheck,
+  Ticket,
+  Trophy,
+  UserCheck,
+  UserCircle,
+  UserPlus,
+  Users,
+  Video,
+  Wallet,
+} from 'lucide-react';
+import type { Phase1Tab } from '../components/RoleOverviewView';
+import type { UserRole } from '../types/auth';
+
+export type AppRouteId = Phase1Tab | 'more';
+
+export type NavGroupId =
+  | 'members_subs'
+  | 'training'
+  | 'community'
+  | 'finance_reports'
+  | 'system';
+
+export type NavBadgeKey = 'newJoinRequests' | 'unreadNotifications';
+
+export interface NavBadges {
+  newJoinRequests: number;
+  unreadNotifications: number;
+}
+
+export interface NavFeatureFlags {
+  rewardsEnabled?: boolean;
+  communityEnabled?: boolean;
+}
+
+export interface NavGroupConfig {
+  id: NavGroupId;
+  label: string;
+}
+
+export interface NavRouteConfig {
+  id: AppRouteId;
+  label: string;
+  shortLabel: string;
+  icon: ComponentType<{ className?: string }>;
+  route: string;
+  roles: UserRole[];
+  group: NavGroupId | null;
+  badgeKey?: NavBadgeKey;
+  featureFlag?: keyof NavFeatureFlags;
+  keywords: string[];
+  roleLabelOverride?: Partial<Record<UserRole, string>>;
+  roleShortLabelOverride?: Partial<Record<UserRole, string>>;
+  /** Keep standalone routes (like profile) out of the grouped More menu for specified roles. */
+  hideInMoreForRoles?: UserRole[];
+  /** Show above collapsible groups in the desktop/tablet sidebar. */
+  sidebarPrimary?: boolean;
+}
+
+export const NAV_GROUPS: readonly NavGroupConfig[] = [
+  { id: 'members_subs', label: 'الأعضاء والاشتراكات' },
+  { id: 'training', label: 'التدريب' },
+  { id: 'community', label: 'المجتمع' },
+  { id: 'finance_reports', label: 'المال والتقارير' },
+  { id: 'system', label: 'النظام' },
+] as const;
+
+export const NAV_ROUTES: readonly NavRouteConfig[] = [
+  {
+    id: 'overview',
+    label: 'الرئيسية',
+    shortLabel: 'الرئيسية',
+    icon: LayoutDashboard,
+    route: '/',
+    roles: ['admin', 'staff', 'coach', 'trainee'],
+    group: null,
+    sidebarPrimary: true,
+    keywords: ['الرئيسية', 'home', 'dashboard', 'بوابتي', 'ملخص'],
+  },
+  {
+    id: 'attendance',
+    label: 'الحضور',
+    shortLabel: 'الحضور',
+    icon: QrCode,
+    route: '/attendance',
+    roles: ['admin', 'staff', 'coach', 'trainee'],
+    group: null,
+    sidebarPrimary: true,
+    roleLabelOverride: { trainee: 'حضوري' },
+    roleShortLabelOverride: { trainee: 'حضوري' },
+    keywords: ['الحضور', 'حضوري', 'qr', 'تسجيل دخول', 'انصراف', 'attendance'],
+  },
+
+  // Group 1: Members & Subscriptions
+  {
+    id: 'members',
+    label: 'الأعضاء',
+    shortLabel: 'الأعضاء',
+    icon: Contact,
+    route: '/members',
+    roles: ['admin', 'staff', 'coach', 'trainee'],
+    group: 'members_subs',
+    roleLabelOverride: { coach: 'متدربيني', trainee: 'عضويتي' },
+    roleShortLabelOverride: { coach: 'متدربيني', trainee: 'عضويتي' },
+    keywords: ['الأعضاء', 'الاعضاء', 'متدربين', 'متدربيني', 'عضويتي', 'members'],
+  },
+  {
+    id: 'subscriptions',
+    label: 'الاشتراكات',
+    shortLabel: 'الاشتراكات',
+    icon: CreditCard,
+    route: '/subscriptions',
+    roles: ['admin', 'staff', 'coach', 'trainee'],
+    group: 'members_subs',
+    keywords: ['الاشتراكات', 'تجديد', 'تجميد', 'اشتراك', 'subscriptions'],
+  },
+  {
+    id: 'plans',
+    label: 'الباقات',
+    shortLabel: 'الباقات',
+    icon: Ticket,
+    route: '/plans',
+    roles: ['admin', 'staff', 'coach', 'trainee'],
+    group: 'members_subs',
+    keywords: ['الباقات', 'الأسعار', 'باقات', 'plans', 'packages'],
+  },
+  {
+    id: 'joinRequests',
+    label: 'طلبات الانضمام',
+    shortLabel: 'الطلبات',
+    icon: UserPlus,
+    route: '/join-requests',
+    roles: ['admin', 'staff'],
+    group: 'members_subs',
+    badgeKey: 'newJoinRequests',
+    keywords: ['طلبات الانضمام', 'الطلبات', 'عملاء جدد', 'join', 'leads'],
+  },
+
+  // Group 2: Training
+  {
+    id: 'coaches',
+    label: 'المدربون',
+    shortLabel: 'المدربون',
+    icon: UserCheck,
+    route: '/coaches',
+    roles: ['admin', 'staff'],
+    group: 'training',
+    keywords: ['المدربون', 'المدربين', 'كباتن', 'coaches'],
+  },
+  {
+    id: 'schedule',
+    label: 'الجدول الأسبوعي',
+    shortLabel: 'الجدول',
+    icon: CalendarDays,
+    route: '/schedule',
+    roles: ['admin', 'staff', 'coach', 'trainee'],
+    group: 'training',
+    keywords: ['الجدول', 'الجدول الأسبوعي', 'حصص', 'حجز', 'schedule', 'classes'],
+  },
+  {
+    id: 'sports',
+    label: 'الأنشطة',
+    shortLabel: 'الأنشطة',
+    icon: Dumbbell,
+    route: '/sports',
+    roles: ['admin', 'staff', 'coach', 'trainee'],
+    group: 'training',
+    keywords: ['الأنشطة', 'الرياضات', 'sports', 'activities'],
+  },
+  {
+    id: 'exercises',
+    label: 'مكتبة التمارين',
+    shortLabel: 'التمارين',
+    icon: Video,
+    route: '/exercises',
+    roles: ['admin', 'staff', 'coach', 'trainee'],
+    group: 'training',
+    keywords: ['التمارين', 'مكتبة التمارين', 'فيديو', 'exercises', 'workouts'],
+  },
+
+  // Group 3: Community
+  {
+    id: 'community',
+    label: 'المتصدرون والشارات',
+    shortLabel: 'المجتمع',
+    icon: Trophy,
+    route: '/community',
+    roles: ['admin', 'staff', 'coach', 'trainee'],
+    group: 'community',
+    featureFlag: 'communityEnabled',
+    keywords: ['المجتمع', 'المتصدرون', 'الشارات', 'التحديات', 'community', 'leaderboard'],
+  },
+  {
+    id: 'rewards',
+    label: 'المكافآت والقسائم',
+    shortLabel: 'المكافآت',
+    icon: Gift,
+    route: '/rewards',
+    roles: ['admin', 'staff', 'trainee'],
+    group: 'community',
+    featureFlag: 'rewardsEnabled',
+    keywords: ['المكافآت', 'القسائم', 'النقاط', 'جوائز', 'rewards', 'points', 'vouchers'],
+  },
+  {
+    id: 'notifications',
+    label: 'الإشعارات والإعلانات',
+    shortLabel: 'الإشعارات',
+    icon: Bell,
+    route: '/notifications',
+    roles: ['admin', 'staff', 'coach', 'trainee'],
+    group: 'community',
+    badgeKey: 'unreadNotifications',
+    keywords: ['الإشعارات', 'الإعلانات', 'تنبيهات', 'notifications'],
+  },
+
+  // Group 4: Finance & Reports
+  {
+    id: 'finance',
+    label: 'المالية والخزينة',
+    shortLabel: 'المالية',
+    icon: Wallet,
+    route: '/finance',
+    roles: ['admin', 'staff'],
+    group: 'finance_reports',
+    keywords: ['المالية', 'الخزينة', 'مصروفات', 'إيرادات', 'تقفيل', 'finance', 'cash'],
+  },
+  {
+    id: 'reports',
+    label: 'التقارير',
+    shortLabel: 'التقارير',
+    icon: BarChart3,
+    route: '/reports',
+    roles: ['admin', 'staff'],
+    group: 'finance_reports',
+    keywords: ['التقارير', 'إحصائيات', 'تحليلات', 'reports'],
+  },
+  {
+    id: 'earnings',
+    label: 'مستحقاتي',
+    shortLabel: 'مستحقاتي',
+    icon: Banknote,
+    route: '/earnings',
+    roles: ['coach'],
+    group: 'finance_reports',
+    keywords: ['مستحقاتي', 'راتبي', 'عمولة', 'earnings', 'payroll'],
+  },
+
+  // Group 5: System
+  {
+    id: 'users',
+    label: 'الحسابات',
+    shortLabel: 'الحسابات',
+    icon: Users,
+    route: '/users',
+    roles: ['admin', 'staff'],
+    group: 'system',
+    keywords: ['الحسابات', 'المستخدمين', 'صلاحيات', 'users', 'accounts'],
+  },
+  {
+    id: 'settings',
+    label: 'الإعدادات',
+    shortLabel: 'الإعدادات',
+    icon: Settings,
+    route: '/settings',
+    roles: ['admin'],
+    group: 'system',
+    keywords: ['الإعدادات', 'إعدادات النادي', 'settings'],
+  },
+  {
+    id: 'audit',
+    label: 'سجل التدقيق',
+    shortLabel: 'التدقيق',
+    icon: ShieldCheck,
+    route: '/audit',
+    roles: ['admin'],
+    group: 'system',
+    keywords: ['سجل التدقيق', 'التدقيق', 'مراقبة', 'audit', 'logs'],
+  },
+
+  // Standalone Account Route (header avatar menu on md+ / trainee bottom bar)
+  {
+    id: 'profile',
+    label: 'ملفي الشخصي',
+    shortLabel: 'حسابي',
+    icon: UserCircle,
+    route: '/profile',
+    roles: ['admin', 'staff', 'coach', 'trainee'],
+    group: null,
+    roleLabelOverride: { trainee: 'حسابي' },
+    roleShortLabelOverride: { trainee: 'حسابي' },
+    hideInMoreForRoles: ['admin', 'staff', 'coach', 'trainee'],
+    keywords: ['ملفي', 'حسابي', 'كلمة المرور', 'profile'],
+  },
+
+  // Mobile-only virtual route
+  {
+    id: 'more',
+    label: 'المزيد',
+    shortLabel: 'المزيد',
+    icon: MoreHorizontal,
+    route: '/more',
+    roles: ['admin', 'staff', 'coach'],
+    group: null,
+    keywords: ['المزيد', 'الأقسام', 'more'],
+  },
+] as const;
+
+export const MOBILE_BOTTOM_BAR_BY_ROLE: Record<UserRole, readonly AppRouteId[]> = {
+  admin: ['overview', 'attendance', 'members', 'subscriptions', 'more'],
+  staff: ['overview', 'attendance', 'members', 'subscriptions', 'more'],
+  coach: ['overview', 'members', 'schedule', 'attendance', 'more'],
+  trainee: ['overview', 'attendance', 'schedule', 'community', 'profile'],
+};
+
+const ROUTE_BY_ID = new Map<AppRouteId, NavRouteConfig>(
+  NAV_ROUTES.map((item) => [item.id, item])
+);
+
+const ROUTE_ID_BY_PATH = new Map<string, AppRouteId>(
+  NAV_ROUTES.map((item) => [item.route, item.id])
+);
+
+const LAST_ROUTE_PREFIX = 'lsg:lastRoute:';
+const SIDEBAR_COLLAPSED_KEY = 'lsg:sidebarCollapsed';
+const NAV_GROUPS_PREFIX = 'lsg:navGroups:';
+
+function isFeatureEnabled(
+  route: NavRouteConfig,
+  flags?: NavFeatureFlags
+): boolean {
+  if (!route.featureFlag || !flags) return true;
+  const value = flags[route.featureFlag];
+  return value !== false;
+}
+
+export function getRouteConfig(id: AppRouteId): NavRouteConfig | undefined {
+  return ROUTE_BY_ID.get(id);
+}
+
+export function getRouteLabel(route: NavRouteConfig, role: UserRole): string {
+  return route.roleLabelOverride?.[role] ?? route.label;
+}
+
+export function getRouteShortLabel(route: NavRouteConfig, role: UserRole): string {
+  return route.roleShortLabelOverride?.[role] ?? route.shortLabel;
+}
+
+export function isRouteAllowed(
+  id: AppRouteId,
+  role: UserRole,
+  flags?: NavFeatureFlags
+): boolean {
+  const cfg = ROUTE_BY_ID.get(id);
+  if (!cfg) return false;
+  return cfg.roles.includes(role) && isFeatureEnabled(cfg, flags);
+}
+
+export function getVisibleNavRoutes(
+  role: UserRole,
+  flags?: NavFeatureFlags
+): NavRouteConfig[] {
+  return NAV_ROUTES.filter(
+    (item) => item.id !== 'more' && item.roles.includes(role) && isFeatureEnabled(item, flags)
+  );
+}
+
+export function getSidebarPrimaryRoutes(
+  role: UserRole,
+  flags?: NavFeatureFlags
+): NavRouteConfig[] {
+  return NAV_ROUTES.filter(
+    (item) =>
+      item.sidebarPrimary &&
+      item.roles.includes(role) &&
+      isFeatureEnabled(item, flags)
+  );
+}
+
+export interface GroupedNavSection {
+  id: NavGroupId;
+  label: string;
+  items: NavRouteConfig[];
+}
+
+export function getGroupedNavSections(
+  role: UserRole,
+  flags?: NavFeatureFlags,
+  options?: { excludePrimary?: boolean; forMorePage?: boolean }
+): GroupedNavSection[] {
+  const sections: GroupedNavSection[] = [];
+  for (const group of NAV_GROUPS) {
+    const items = NAV_ROUTES.filter((item) => {
+      if (item.group !== group.id) return false;
+      if (item.id === 'more') return false;
+      if (!item.roles.includes(role)) return false;
+      if (!isFeatureEnabled(item, flags)) return false;
+      if (options?.excludePrimary && item.sidebarPrimary) return false;
+      if (options?.forMorePage && item.hideInMoreForRoles?.includes(role)) return false;
+      return true;
+    });
+    if (items.length > 0) {
+      sections.push({ id: group.id, label: group.label, items });
+    }
+  }
+  return sections;
+}
+
+export function getMobileBottomBarItems(
+  role: UserRole,
+  flags?: NavFeatureFlags
+): NavRouteConfig[] {
+  const ids = MOBILE_BOTTOM_BAR_BY_ROLE[role];
+  const result: NavRouteConfig[] = [];
+  for (const id of ids) {
+    const cfg = ROUTE_BY_ID.get(id);
+    if (cfg && cfg.roles.includes(role) && isFeatureEnabled(cfg, flags)) {
+      result.push(cfg);
+    }
+  }
+  return result.slice(0, 5);
+}
+
+export function getMoreMenuRouteIds(
+  role: UserRole,
+  flags?: NavFeatureFlags
+): AppRouteId[] {
+  const bottomIds = new Set(MOBILE_BOTTOM_BAR_BY_ROLE[role]);
+  return getGroupedNavSections(role, flags, { forMorePage: true })
+    .flatMap((section) => section.items)
+    .map((item) => item.id)
+    .filter((id) => !bottomIds.has(id));
+}
+
+export function getBadgeCountForRoute(
+  route: NavRouteConfig,
+  badges: NavBadges
+): number {
+  if (!route.badgeKey) return 0;
+  return badges[route.badgeKey] ?? 0;
+}
+
+export function getMoreBadgeCount(
+  role: UserRole,
+  badges: NavBadges,
+  flags?: NavFeatureFlags
+): number {
+  const hiddenIds = new Set(getMoreMenuRouteIds(role, flags));
+  let total = 0;
+  // Count new join requests on More when joinRequests is tucked inside More
+  if (hiddenIds.has('joinRequests')) {
+    total += badges.newJoinRequests;
+  }
+  return total;
+}
+
+export function getRouteHash(id: AppRouteId): string {
+  const cfg = ROUTE_BY_ID.get(id);
+  const path = cfg?.route ?? '/';
+  return `#${path}`;
+}
+
+export function parseRouteFromLocation(): AppRouteId | null {
+  if (typeof window === 'undefined') return null;
+  const rawHash = window.location.hash.replace(/^#/, '').trim();
+  if (!rawHash) return null;
+  const normalized = rawHash.startsWith('/') ? rawHash : `/${rawHash}`;
+  const pathOnly = normalized.split('?')[0].replace(/\/+$/, '') || '/';
+  return ROUTE_ID_BY_PATH.get(pathOnly) ?? null;
+}
+
+export function saveLastVisitedRoute(uid: string, id: AppRouteId): void {
+  if (typeof window === 'undefined' || !uid) return;
+  try {
+    window.localStorage.setItem(`${LAST_ROUTE_PREFIX}${uid}`, id);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadLastVisitedRoute(uid: string): AppRouteId | null {
+  if (typeof window === 'undefined' || !uid) return null;
+  try {
+    const raw = window.localStorage.getItem(`${LAST_ROUTE_PREFIX}${uid}`);
+    if (!raw) return null;
+    return ROUTE_BY_ID.has(raw as AppRouteId) ? (raw as AppRouteId) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadSidebarCollapsed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveSidebarCollapsed(collapsed: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0');
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadExpandedNavGroups(
+  uid: string
+): Partial<Record<NavGroupId, boolean>> | null {
+  if (typeof window === 'undefined' || !uid) return null;
+  try {
+    const raw = window.localStorage.getItem(`${NAV_GROUPS_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return parsed as Partial<Record<NavGroupId, boolean>>;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveExpandedNavGroups(
+  uid: string,
+  state: Partial<Record<NavGroupId, boolean>>
+): void {
+  if (typeof window === 'undefined' || !uid) return;
+  try {
+    window.localStorage.setItem(`${NAV_GROUPS_PREFIX}${uid}`, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
